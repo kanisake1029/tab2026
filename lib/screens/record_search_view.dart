@@ -9,7 +9,6 @@ import '../utils/standings.dart';
 import '../widgets/awards_view.dart';
 import '../widgets/player_avatar.dart';
 import '../widgets/player_detail_dialog.dart' show showPlayerDetail;
-import '../widgets/wheel_picker.dart';
 
 const _ink = Color(0xFF1C1917);
 const _sub = Color(0xFF78716C);
@@ -56,8 +55,8 @@ class _RecordSearchViewState extends State<RecordSearchView> {
         _ => true,
       };
 
-  Widget _chips<T>(List<(T, String)> items, T value, ValueChanged<T> on, {double minWidth = 64}) =>
-      uniformChipRow(items, value, (v) => setState(() => on(v)), height: 28, minWidth: minWidth);
+  Widget _chips<T>(List<(T, String)> items, T value, ValueChanged<T> on, {double minWidth = 54}) =>
+      ChipGrid<T>(items: items, selected: value, onSelect: (v) => setState(() => on(v)), minWidth: minWidth, padding: EdgeInsets.zero);
 
   Widget _label(String s) => Padding(padding: const EdgeInsets.only(top: 6, bottom: 2), child: Text(s, style: const TextStyle(fontSize: 11, color: _sub)));
 
@@ -92,10 +91,9 @@ class _RecordSearchViewState extends State<RecordSearchView> {
             ] else
               _chips([for (var i = 0; i < StreakKind.all.length; i++) (i, StreakKind.all[i].label)], _sKind, (v) => _sKind = v),
             _label('条件'),
-            Wrap(spacing: 12, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              _chips([('すべて', 'すべて'), ('右', batter ? '右打' : '右投'), ('左', batter ? '左打' : '左投'), if (batter) ('両打', '両打')], _hand, (v) => _hand = v),
-              _chips([(false, '12球団'), (true, '自球団')], _mine, (v) => _mine = v),
-            ]),
+            _chips([('すべて', 'すべて'), ('右', batter ? '右打' : '右投'), ('左', batter ? '左打' : '左投'), if (batter) ('両打', '両打')], _hand, (v) => _hand = v),
+            const SizedBox(height: 4),
+            _chips([(false, '12球団'), (true, '自球団')], _mine, (v) => _mine = v),
             if (!_streak) ...[
               _label('並び順'),
               _chips([('試合数', batter ? '少ない試合で' : '少ない登板で'), ('年齢', '若い年齢で'), ('日付', '早く達成した順')], _sort, (v) => _sort = v),

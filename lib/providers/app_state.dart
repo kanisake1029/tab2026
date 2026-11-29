@@ -1859,6 +1859,7 @@ class AppState extends ChangeNotifier {
       await db.setKv('awards_$year', jsonEncode(awards));
       await db.setKv('standings_$year', jsonEncode(standingsSnap));
       _recordHonors(year, awards);
+      await _recordConsecutiveSeasonHonors(year, currentDate.add(const Duration(days: 1)));
     } catch (e) {
       debugPrint('RECORD ERROR: $e');
     }

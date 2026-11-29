@@ -346,7 +346,209 @@ extension RecordOps on AppState {
     }
     giveBlock(awards['sawamura'], '沢村賞');
     giveBlock(awards['comeback'], 'カムバック賞');
+    _applySeasonHonors(year, awardDate);
     _makerCollabsFromAwards(year, awards);
+  }
+
+  /// シーズン記録（シーズン節目＋タイトル2〜3位＋タイトル外1〜3位）をシーズン表彰日に付与
+  void _applySeasonHonors(int year, DateTime awardDate) {
+    final day = '${awardDate.year}年${awardDate.month}月${awardDate.day}日';
+    void addHonor(Player p, String label) {
+      final entry = '$day $label';
+      if (!p.honors.any((h) => h.startsWith('${awardDate.year}年') && h.contains(label))) {
+        p.honors.add(entry);
+      }
+    }
+
+    for (final t in leagueTeams) {
+      for (final p in t.players) {
+        final s = p.seasonStats;
+        if (s.games == 0 && s.pitchApps == 0) continue;
+        if (!p.isPitcher || p.twoWay) {
+          if (s.hits >= 200) addHonor(p, 'シーズン200安打（${s.hits}安打）');
+          final avg = s.atBats > 0 ? s.hits / s.atBats : 0.0;
+          if (avg >= 0.300 && s.homeRuns >= 30 && s.stolenBases >= 30) {
+            addHonor(p, 'トリプルスリー');
+          } else if (avg >= 0.300 && s.homeRuns >= 30 && s.rbi >= 100) {
+            addHonor(p, '3割30本100打点');
+          }
+          if (s.homeRuns >= 20 && s.stolenBases >= 20) {
+            final m = (min(s.homeRuns, s.stolenBases) ~/ 10) * 10;
+            addHonor(p, '${m}本${m}盗塁');
+          }
+        }
+        if (p.isPitcher || p.twoWay) {
+          if (s.wins >= 15) {
+            final w = (s.wins ~/ 5) * 5;
+            addHonor(p, 'シーズン${w}勝（${s.wins}勝）');
+          }
+          if (s.holds >= 5 && s.saves >= 5) {
+            final hs = (min(s.holds, s.saves) ~/ 5) * 5;
+            addHonor(p, '${hs}ホールド${hs}セーブ');
+          }
+        }
+      }
+    }
+
+    // タイトル項目のリーグ2位・3位、およびタイトル項目以外のリーグ1〜3位
+    String fmtRate(double v) => v.toStringAsFixed(3).replaceFirst(RegExp(r'^0'), '');
+    void rankTop(
+      List<(Player, num, String)> list,
+      String title, {
+      bool ascending = false,
+      bool includeFirst = false,
+    }) {
+      if (list.isEmpty) return;
+      list.sort((a, b) => ascending ? a.$2.compareTo(b.$2) : b.$2.compareTo(a.$2));
+      var rank = 1;
+      for (var i = 0; i < list.length; i++) {
+        if (i > 0 && list[i].$2 != list[i - 1].$2) rank = i + 1;
+        if (rank > 3) break;
+        if (rank == 1 && !includeFirst) continue;
+        final p = list[i].$1;
+        final val = list[i].$3;
+        final label = rank == 1 ? '$title（$val）' : '$title ${rank}位（$val）';
+        // 1位は既に awards['leaders'] で付与済みの場合があるのでタイトル名単体一致も避ける
+        if (rank == 1 && p.honors.any((h) => h.startsWith('${awardDate.year}年') && h.contains(title))) continue;
+        addHonor(p, label);
+      }
+    }
+
+    for (final lg in const ['CL', 'PL']) {
+      final lgTeams = leagueTeams.where((t) => t.league == lg).toList();
+      if (lgTeams.isEmpty) continue;
+      final maxG = lgTeams.map((t) => t.wins + t.losses + t.draws).fold(0, max);
+      final qPa = max(1, (maxG * 3.1).floor());
+      final qOuts = max(3, maxG * 3);
+      final batters = [for (final t in lgTeams) for (final p in t.players) if (!p.isPitcher || p.twoWay) p];
+      final pitchers = [for (final t in lgTeams) for (final p in t.players) if (p.isPitcher || p.twoWay) p];
+
+      // タイトル項目（2位・3位）
+      rankTop([for (final p in batters) if (p.seasonStats.plateAppearances >= qPa && p.seasonStats.atBats > 0) (p, p.seasonStats.battingAverage, fmtRate(p.seasonStats.battingAverage))], '首位打者');
+      rankTop([for (final p in batters) if (p.seasonStats.homeRuns > 0) (p, p.seasonStats.homeRuns, '${p.seasonStats.homeRuns}本')], '本塁打王');
+      rankTop([for (final p in batters) if (p.seasonStats.rbi > 0) (p, p.seasonStats.rbi, '${p.seasonStats.rbi}打点')], '打点王');
+      rankTop([for (final p in batters) if (p.seasonStats.stolenBases > 0) (p, p.seasonStats.stolenBases, '${p.seasonStats.stolenBases}盗塁')], '盗塁王');
+      rankTop([for (final p in batters) if (p.seasonStats.hits > 0) (p, p.seasonStats.hits, '${p.seasonStats.hits}安打')], '最多安打');
+      rankTop([for (final p in batters) if (p.seasonStats.plateAppearances >= qPa) (p, p.seasonStats.obp, fmtRate(p.seasonStats.obp))], '最高出塁率');
+      rankTop([for (final p in pitchers) if (p.seasonStats.inningsPitched >= qOuts) (p, p.seasonStats.era, p.seasonStats.era.toStringAsFixed(2))], '最優秀防御率', ascending: true);
+      rankTop([for (final p in pitchers) if (p.seasonStats.wins > 0) (p, p.seasonStats.wins, '${p.seasonStats.wins}勝')], '最多勝');
+      rankTop([for (final p in pitchers) if (p.seasonStats.pitcherStrikeouts > 0) (p, p.seasonStats.pitcherStrikeouts, '${p.seasonStats.pitcherStrikeouts}奪三振')], '最多奪三振');
+      rankTop([for (final p in pitchers) if (p.seasonStats.wins >= 13 && (p.seasonStats.wins + p.seasonStats.losses) > 0) (p, p.seasonStats.wins / (p.seasonStats.wins + p.seasonStats.losses), fmtRate(p.seasonStats.wins / (p.seasonStats.wins + p.seasonStats.losses)))], '最高勝率');
+      rankTop([for (final p in pitchers) if (p.seasonStats.saves > 0) (p, p.seasonStats.saves, '${p.seasonStats.saves}S')], '最多セーブ');
+      rankTop([for (final p in pitchers) if (p.seasonStats.holds > 0) (p, p.seasonStats.holds, '${p.seasonStats.holds}H')], '最優秀中継ぎ');
+
+      // タイトル項目以外（1〜3位）
+      rankTop([for (final p in batters) if (p.seasonStats.doubles > 0) (p, p.seasonStats.doubles, '${p.seasonStats.doubles}二塁打')], '最多二塁打', includeFirst: true);
+      rankTop([for (final p in batters) if (p.seasonStats.triples > 0) (p, p.seasonStats.triples, '${p.seasonStats.triples}三塁打')], '最多三塁打', includeFirst: true);
+      rankTop([for (final p in batters) if (p.seasonStats.walks > 0) (p, p.seasonStats.walks, '${p.seasonStats.walks}四球')], '最多四球', includeFirst: true);
+      rankTop([for (final p in batters) if (p.seasonStats.plateAppearances >= qPa && p.seasonStats.atBats > 0) (p, p.seasonStats.slg, fmtRate(p.seasonStats.slg))], '最高長打率', includeFirst: true);
+      rankTop([for (final p in batters) if (p.seasonStats.plateAppearances >= qPa && p.seasonStats.atBats > 0) (p, p.seasonStats.ops, fmtRate(p.seasonStats.ops))], '最高OPS', includeFirst: true);
+      rankTop([for (final p in batters) if (p.seasonStats.strikeouts > 0) (p, p.seasonStats.strikeouts, '${p.seasonStats.strikeouts}三振')], '最多三振', includeFirst: true);
+      rankTop([for (final p in pitchers) if (p.seasonStats.apps > 0) (p, p.seasonStats.apps, '${p.seasonStats.apps}登板')], '最多登板', includeFirst: true);
+    }
+  }
+
+  /// シーズン連続記録（〇年連続…）をシーズン表彰日に付与
+  Future<void> _recordConsecutiveSeasonHonors(int year, DateTime awardDate) async {
+    final day = '${awardDate.year}年${awardDate.month}月${awardDate.day}日';
+    final byPlayer = <String, Map<int, PlayerStats>>{};
+    try {
+      final rows = await (db.select(db.seasonRecords)..where((t) => t.kind.equals('player'))).get();
+      for (final r in rows) {
+        final j = jsonDecode(r.json) as Map<String, dynamic>;
+        final st = j['stats'] is Map ? PlayerStats.fromJson(Map<String, dynamic>.from(j['stats'] as Map)) : PlayerStats();
+        final m = byPlayer.putIfAbsent(r.refId, () => <int, PlayerStats>{});
+        final acc = m.putIfAbsent(r.season, () => PlayerStats());
+        acc.add(st);
+        if (j['splits'] is List) {
+          for (final sp in j['splits'] as List) {
+            if (sp is Map && sp['stats'] is Map) {
+              acc.add(PlayerStats.fromJson(Map<String, dynamic>.from(sp['stats'] as Map)));
+            }
+          }
+        }
+      }
+      final preMap = await preCareers();
+      for (final e in preMap.entries) {
+        final m = byPlayer.putIfAbsent(e.key, () => <int, PlayerStats>{});
+        for (final py in e.value) {
+          m.putIfAbsent(py.year, () => py.stats);
+        }
+      }
+    } catch (_) {
+      return;
+    }
+
+    int streakOf(Map<int, PlayerStats> m, bool Function(PlayerStats s) cond) {
+      var n = 0;
+      for (var y = year; ; y--) {
+        final s = m[y];
+        if (s == null || !cond(s)) break;
+        n++;
+      }
+      return n;
+    }
+
+    void addBestTier(Player p, Map<int, PlayerStats> m, List<(String, bool Function(PlayerStats))> tiers) {
+      for (final (label, cond) in tiers) {
+        final n = streakOf(m, cond);
+        if (n >= 2) {
+          final text = '${n}年連続$label';
+          if (!p.honors.any((h) => h.startsWith('${awardDate.year}年') && h.contains(text))) {
+            p.honors.add('$day $text');
+          }
+          break;
+        }
+      }
+    }
+
+    for (final t in leagueTeams) {
+      for (final p in t.players) {
+        final m = byPlayer[p.id];
+        if (m == null || !m.containsKey(year)) continue;
+        if (!p.isPitcher || p.twoWay) {
+          addBestTier(p, m, [
+            ('全試合出場', (s) => s.games >= 143),
+            ('100試合出場', (s) => s.games >= 100),
+          ]);
+          addBestTier(p, m, [
+            ('200安打', (s) => s.hits >= 200),
+            ('150安打', (s) => s.hits >= 150),
+            ('100安打', (s) => s.hits >= 100),
+          ]);
+          addBestTier(p, m, [
+            for (final v in const [40, 35, 30, 25, 20, 15, 10]) ('${v}本塁打', (s) => s.homeRuns >= v),
+          ]);
+          addBestTier(p, m, [
+            for (final v in const [100, 90, 80, 70, 60, 50]) ('${v}打点', (s) => s.rbi >= v),
+          ]);
+          addBestTier(p, m, [
+            for (final v in const [40, 30, 20, 10]) ('${v}盗塁', (s) => s.stolenBases >= v),
+          ]);
+          addBestTier(p, m, [
+            ('トリプルスリー', (s) => s.atBats > 0 && s.battingAverage >= 0.300 && s.homeRuns >= 30 && s.stolenBases >= 30),
+            ('3割30本100打点', (s) => s.atBats > 0 && s.battingAverage >= 0.300 && s.homeRuns >= 30 && s.rbi >= 100),
+            ('打率3割', (s) => s.plateAppearances >= 400 && s.atBats > 0 && s.battingAverage >= 0.300),
+          ]);
+        }
+        if (p.isPitcher || p.twoWay) {
+          addBestTier(p, m, [
+            ('防御率0点台', (s) => s.inningsPitched >= 429 && s.era < 1.0),
+            ('防御率1点台', (s) => s.inningsPitched >= 429 && s.era < 2.0),
+            ('防御率2点台', (s) => s.inningsPitched >= 429 && s.era < 3.0),
+          ]);
+          addBestTier(p, m, [
+            for (final v in const [60, 50, 40, 30]) ('${v}登板', (s) => s.apps >= v),
+          ]);
+          addBestTier(p, m, [
+            for (final v in const [25, 20, 15]) ('${v}先発', (s) => s.starts >= v),
+          ]);
+          addBestTier(p, m, [
+            for (final v in const [20, 15, 10]) ('${v}勝', (s) => s.wins >= v),
+          ]);
+        }
+      }
+    }
   }
 
   // ───────── 試合ごとの記録・連続記録・節目 ─────────
@@ -410,11 +612,18 @@ extension RecordOps on AppState {
         st.runs += runs[p.registeredName] ?? 0;
         if (h >= 2) st.multiHit++;
         if (h >= 3) st.mouda++;
+        final d = s.match.date;
+        final dayStr = '${d.year}年${d.month}月${d.day}日';
         if (hitKinds.every((k) => (hits[p.registeredName]?[k] ?? 0) > 0)) {
           st.cycles++;
           _addNews(['${teamShort(t)}の${p.registeredName}がサイクル安打を達成！']);
-          p.honors.add('$startYear年 サイクル安打');
+          p.honors.add('$dayStr サイクル安打');
         }
+        final hrToday = hits[p.registeredName]?['ホームラン'] ?? 0;
+        final rbiToday = ((s.boxScore[home ? 'homeBatters' : 'awayBatters'] as Map?)?[p.registeredName] as Map?)?['rbi'] as int? ?? 0;
+        if (h >= 4) p.honors.add('$dayStr 1試合${h}安打');
+        if (hrToday >= 3) p.honors.add('$dayStr 1試合${hrToday}本塁打');
+        if (rbiToday >= 6) p.honors.add('$dayStr 1試合${rbiToday}打点');
         // 連続試合出場・連続試合安打（打席に立って安打がなければ途切れる）
         p.playStreak++;
         if (p.playStreak > p.playStreakBest) p.playStreakBest = p.playStreak;
@@ -423,12 +632,11 @@ extension RecordOps on AppState {
           if (p.hitStreak > p.hitStreakBest) p.hitStreakBest = p.hitStreak;
           if (p.hitStreak == 20 || p.hitStreak == 30) _addNews(['${p.registeredName}（${teamShort(t)}）が${p.hitStreak}試合連続安打']);
         } else if (atBat.contains(p.registeredName)) {
+          if (p.hitStreak >= 10) p.honors.add('$dayStr ${p.hitStreak}試合連続安打');
           p.hitStreak = 0;
         }
         // 節目の記録（プロ初も）
         final total = PlayerStats()..add(p.career)..add(st);
-        final d = s.match.date;
-        final rbiToday = ((s.boxScore[home ? 'homeBatters' : 'awayBatters'] as Map?)?[p.registeredName] as Map?)?['rbi'] as int? ?? 0;
         final sbToday = s.playByPlay.where((l) => l.startsWith('${p.registeredName} ') && l.contains('盗成功')).length;
         {
           final row = (s.boxScore[home ? 'homeBatters' : 'awayBatters'] as Map?)?[p.registeredName];
@@ -476,7 +684,8 @@ extension RecordOps on AppState {
             p.seasonStats.noHitters++;
           }
           final label = perfect ? '完全試合' : 'ノーヒットノーラン';
-          p.honors.add('$startYear年 $label');
+          final md = s.match.date;
+          p.honors.add('${md.year}年${md.month}月${md.day}日 $label');
           _addNews(['${teamShort(t)}の${p.registeredName}が$labelを達成！']);
         }
       }
@@ -486,6 +695,7 @@ extension RecordOps on AppState {
         final total = PlayerStats()..add(p.career)..add(p.seasonStats);
         final d = s.match.date;
         final kToday = row is Map ? (row['so'] ?? 0) as int : 0;
+        if (kToday >= 15) p.honors.add('${d.year}年${d.month}月${d.day}日 1試合${kToday}奪三振');
         final e0 = glog[p.id] ?? <String, dynamic>{'t': t.id};
         e0['p'] = {'outs': s.pitcherOuts[p.id] ?? 0, 'er': row is Map ? row['er'] ?? 0 : 0, 'so': kToday, 'bb': row is Map ? row['bb'] ?? 0 : 0, 'dec': dec ?? '', 'st': identical(p, ps.first) ? 1 : 0};
         glog[p.id] = e0;
@@ -543,8 +753,14 @@ extension RecordOps on AppState {
         final pa = ab + bb + hp > 0;
         p.streakStep('play', true, d);
         if (pa) {
+          final dayStr = '${d.year}年${d.month}月${d.day}日';
+          final obCur = (p.streaks['onBase']?['cur'] as num?)?.toInt() ?? 0;
+          final hrCur = (p.streaks['hr']?['cur'] as num?)?.toInt() ?? 0;
+          final onBaseHit = h + bb + hp > 0;
+          if (!onBaseHit && obCur >= 15) p.honors.add('$dayStr ${obCur}試合連続出塁');
+          if (hr == 0 && hrCur >= 4) p.honors.add('$dayStr ${hrCur}試合連続本塁打');
           p.streakStep('hit', h > 0, d);
-          p.streakStep('onBase', h + bb + hp > 0, d);
+          p.streakStep('onBase', onBaseHit, d);
           p.streakStep('hr', hr > 0, d);
         }
         if (hr >= 2) st.multiHR++;

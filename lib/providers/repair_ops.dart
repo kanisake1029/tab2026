@@ -72,6 +72,20 @@ extension RepairOps on AppState {
     final players = <(Player, String)>[
       for (final t in teams) for (final p in t.players) (p, t.id),
       for (final fa in freeAgents) (fa.player, fa.fromTeamId),
+      if (otherWorld != null)
+        for (final ot in otherWorld!.teams)
+          for (final p in ot.players)
+            if (otherWorld!.fromNpb.containsKey(p.id) || p.career.games > 0 || p.career.pitchApps > 0)
+              (
+                p,
+                () {
+                  final note = otherWorld!.fromNpb[p.id] ?? '';
+                  final m = RegExp(r'（元(.+?)）').firstMatch(note);
+                  final short = m?.group(1);
+                  final t = short == null ? null : teams.where((x) => teamShort(x) == short || x.name == short).firstOrNull;
+                  return firstTeam[p.id]?.$2 ?? preTeamFromChron[p.id] ?? t?.id ?? '';
+                }(),
+              ),
     ];
     final byId = {for (final (p, _) in players) p.id: p};
     final leagueOf = {for (final t in teams) t.id: t.league};

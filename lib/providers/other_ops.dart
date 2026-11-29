@@ -88,7 +88,23 @@ extension OtherOps on AppState {
     var n = 0;
     while (!d.isAfter(last) && n++ < 800) {
       if (d.month == 1 && d.day == 1) {
-        final notes = OtherLeagueEngine.newYear(w, d.year, Random(d.year * 4241));
+        final retiredExNpb = <(Player, String, String)>[];
+        final rNew = Random(d.year * 4241);
+        final notes = OtherLeagueEngine.newYear(w, d.year, rNew, retiredExNpbOut: retiredExNpb);
+        for (final (rp, fromNote, lastTeamName) in retiredExNpb) {
+          final m = RegExp(r'（元(.+?)）').firstMatch(fromNote);
+          final short = m?.group(1);
+          final origTeam = (short == null ? null : teams.where((x) => teamShort(x) == short || x.name == short).firstOrNull) ??
+              (teams.isNotEmpty ? teams.first : null);
+          if (origTeam != null) {
+            _keepRetiree(rp, origTeam, d.year);
+            if (rp.nationality != '海外' && !coaches.any((c) => c.id == rp.id)) {
+              coaches.add(TransferEngine.obFromPlayer(rp, origTeam.id, rNew));
+            }
+            _chron(d, origTeam.id, 'leave', '${_pos(rp)} ${rp.registeredName}(${rp.age})が$lastTeamNameを最後に現役引退。', pid: rp.id, pt: '$lastTeamNameを最後に現役引退。');
+          }
+          w.fromNpb.remove(rp.id);
+        }
         w.seasonYear = d.year;
         if (notes.isNotEmpty) _addNews(notes.take(5).toList());
         _otherForceSave = true;

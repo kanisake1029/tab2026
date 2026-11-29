@@ -64,9 +64,10 @@ class _ContractScreenState extends State<ContractScreen> {
   Widget _playerCard(Player p, {required bool isPending}) {
     final ask = app.renewAsk(p);
     final prefY = app.renewPreferredYears(p);
-    final isNew = p.draftYear == app.currentDate.year || p.offJoin == app.offseasonYear;
+    final isDraftRookie = p.draftYear == app.currentDate.year;
+    final isOffJoin = !isDraftRookie && p.offJoin == app.offseasonYear;
     final isMulti = app.inMultiYear(p);
-    final isDone = app.renewalDone(p) || (app.currentDate.month >= 12 && !isPending && !isMulti && !isNew);
+    final isDone = app.renewalDone(p) || (app.currentDate.month >= 12 && !isPending && !isMulti && !isDraftRookie && !isOffJoin);
 
     Widget statusBadge;
     if (app.isPostingFailedRenew(p)) {
@@ -75,9 +76,11 @@ class _ContractScreenState extends State<ContractScreen> {
       statusBadge = _badge('未更改', const Color(0xFFDBEAFE), const Color(0xFF1D4ED8));
     } else if (isDone) {
       statusBadge = _badge('更改済み${p.contractYears > 1 ? '（${p.contractYears}年）' : ''}', const Color(0xFFDCFCE7), const Color(0xFF15803D));
+    } else if (isOffJoin) {
+      statusBadge = _badge('契約済み${p.contractYears > 1 ? '（${p.contractYears}年）' : ''}', const Color(0xFFDCFCE7), const Color(0xFF15803D));
     } else if (isMulti) {
       statusBadge = _badge('複数年（残${p.contractYears}年）', const Color(0xFFE2E8F0), const Color(0xFF475569));
-    } else if (isNew) {
+    } else if (isDraftRookie) {
       statusBadge = _badge('新人（来年から）', const Color(0xFFE2E8F0), const Color(0xFF475569));
     } else {
       statusBadge = _badge('対象外', const Color(0xFFE2E8F0), const Color(0xFF475569));

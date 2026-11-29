@@ -693,36 +693,36 @@ class _HomeScreenState extends State<HomeScreen> {
       final aWin = (m.awayScore ?? 0) > (m.homeScore ?? 0);
       final hWin = (m.homeScore ?? 0) > (m.awayScore ?? 0);
       return Padding(
-        padding: const EdgeInsets.only(bottom: 5),
+        padding: const EdgeInsets.only(bottom: 3),
         child: Material(
           color: mine ? const Color(0xFFFEF3C7) : const Color(0xFFF8FAFC),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(8),
           child: InkWell(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(8),
             onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => MatchDetailScreen(match: m, home: home, away: away, appState: app))),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
               child: Row(children: [
-                Container(width: 4, height: 18, decoration: BoxDecoration(color: teamColor(app.teams, away), borderRadius: BorderRadius.circular(2))),
-                const SizedBox(width: 6),
+                Container(width: 3, height: 14, decoration: BoxDecoration(color: teamColor(app.teams, away), borderRadius: BorderRadius.circular(2))),
+                const SizedBox(width: 5),
                 Expanded(
                   child: Text(
                     teamShort(away),
                     textAlign: TextAlign.right,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13, fontWeight: aWin ? FontWeight.w900 : FontWeight.w500, color: aWin ? const Color(0xFF0F172A) : const Color(0xFF475569)),
+                    style: TextStyle(fontSize: 12, fontWeight: aWin ? FontWeight.w900 : FontWeight.w500, color: aWin ? const Color(0xFF0F172A) : const Color(0xFF475569)),
                   ),
                 ),
                 Container(
-                  width: 64,
-                  margin: const EdgeInsets.symmetric(horizontal: 8),
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(6), border: Border.all(color: const Color(0xFFE2E8F0))),
+                  width: 52,
+                  margin: const EdgeInsets.symmetric(horizontal: 6),
+                  padding: const EdgeInsets.symmetric(vertical: 1),
+                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(5), border: Border.all(color: const Color(0xFFE2E8F0))),
                   alignment: Alignment.center,
                   child: Text(
                     '${m.awayScore} - ${m.homeScore}',
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: Color(0xFF0F172A), fontFeatures: [FontFeature.tabularFigures()]),
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Color(0xFF0F172A), fontFeatures: [FontFeature.tabularFigures()]),
                   ),
                 ),
                 Expanded(
@@ -731,13 +731,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     textAlign: TextAlign.left,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13, fontWeight: hWin ? FontWeight.w900 : FontWeight.w500, color: hWin ? const Color(0xFF0F172A) : const Color(0xFF475569)),
+                    style: TextStyle(fontSize: 12, fontWeight: hWin ? FontWeight.w900 : FontWeight.w500, color: hWin ? const Color(0xFF0F172A) : const Color(0xFF475569)),
                   ),
                 ),
-                const SizedBox(width: 6),
-                Container(width: 4, height: 18, decoration: BoxDecoration(color: teamColor(app.teams, home), borderRadius: BorderRadius.circular(2))),
-                const SizedBox(width: 4),
-                const Icon(Icons.chevron_right, size: 16, color: Color(0xFF94A3B8)),
+                const SizedBox(width: 5),
+                Container(width: 3, height: 14, decoration: BoxDecoration(color: teamColor(app.teams, home), borderRadius: BorderRadius.circular(2))),
+                const SizedBox(width: 2),
+                const Icon(Icons.chevron_right, size: 14, color: Color(0xFF94A3B8)),
               ]),
             ),
           ),
@@ -757,51 +757,6 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ]),
     );
-  }
-
-  // ---------------- 7日間 ----------------
-  Widget _weekCard(Team my) {
-    const dows = ['月', '火', '水', '木', '金', '土', '日'];
-    Widget day(int i) {
-      final date = app.currentDate.add(Duration(days: i));
-      final ms = app.matches.where((m) => DateUtils.isSameDay(m.date, date) && (m.homeTeamId == my.id || m.awayTeamId == my.id)).toList();
-      final isToday = i == 0;
-      String opp = '移動日';
-      String? score;
-      bool? won;
-      if (ms.isNotEmpty) {
-        final m = ms.first;
-        final isHome = m.homeTeamId == my.id;
-        final o = app.teams.where((t) => t.id == (isHome ? m.awayTeamId : m.homeTeamId)).firstOrNull;
-        opp = '${isHome ? 'vs' : '@'} ${o != null ? teamInitial(o) : '?'}';
-        if (m.homeScore != null) {
-          final a = isHome ? m.homeScore! : m.awayScore!, b = isHome ? m.awayScore! : m.homeScore!;
-          score = '$a-$b';
-          won = a > b ? true : (a < b ? false : null);
-        }
-      }
-      final dow = dows[date.weekday - 1];
-      return Expanded(
-        child: Container(
-          margin: const EdgeInsets.symmetric(horizontal: 3),
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(
-            color: isToday ? _navy : (ms.isEmpty ? const Color(0xFFF1F5F9) : const Color(0xFFF8FAFC)),
-            borderRadius: BorderRadius.circular(10),
-            border: ms.isEmpty || isToday ? null : Border.all(color: const Color(0xFFE2E8F0)),
-          ),
-          child: Column(children: [
-            Text(dow, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: isToday ? _lime : (dow == '日' ? Colors.red : (dow == '土' ? Colors.blue : const Color(0xFF64748B))))),
-            Text('${date.month}/${date.day}', style: TextStyle(fontSize: 10, color: isToday ? _muted : const Color(0xFF94A3B8))),
-            const SizedBox(height: 4),
-            Text(opp, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: isToday ? Colors.white : (ms.isEmpty ? const Color(0xFF94A3B8) : const Color(0xFF0F172A)))),
-            if (score != null) Text(score, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: won == true ? const Color(0xFF2563EB) : (won == false ? const Color(0xFFDC2626) : Colors.grey))),
-          ]),
-        ),
-      );
-    }
-
-    return _card(title: 'これからの7日間', child: Row(children: [for (int i = 0; i < 7; i++) day(i)]));
   }
 
   // ---------------- チーム状態 ----------------
@@ -930,12 +885,11 @@ class _HomeScreenState extends State<HomeScreen> {
         // お知らせ（ニュース以外）と、チームの調子・故障
         body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [_newsList(), _conditionCard(my)]);
       default:
-        // 直近の試合結果（他球団含む）と順位、この7日間
+        // 順位 → 前日の試合結果（コンパクト）
         final latest = _latestResultsCard(my);
         body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (latest != null) ...[latest, const SizedBox(height: 8)],
           _standingsCard(my, kind),
-          _weekCard(my),
+          if (latest != null) ...[const SizedBox(height: 8), latest],
         ]);
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

@@ -148,6 +148,16 @@ extension ChronicleOps on AppState {
       final how = _moveHow(last);
       return ('${how.isEmpty ? '' : '$howで'}${teamShort(from)}から移籍して入団', '${how.isEmpty ? '' : '$howで'}${from.name}から${t.name}に移籍。');
     }
+    if (last.contains('トレード')) {
+      final fm = RegExp(r'（←(.+?)）').firstMatch(last);
+      final fromShort = fm?.group(1);
+      final fromTeam = fromShort == null ? null : teams.where((x) => teamShort(x) == fromShort).firstOrNull;
+      final fromLabel = fromTeam?.name ?? fromShort;
+      if (fromLabel != null && fromLabel.isNotEmpty) {
+        return ('トレードで${fromShort ?? fromLabel}から移籍して入団', 'トレードで$fromLabelから${t.name}に移籍。');
+      }
+      return ('トレードで移籍して入団', 'トレードで${t.name}に移籍。');
+    }
     if (last.contains('自由契約')) {
       final ik = last.contains('育成');
       if (last.contains('再契約')) {
@@ -268,6 +278,16 @@ extension ChronicleOps on AppState {
         var text = tags.isEmpty ? '' : [for (var i = 0; i < tags.length; i++) i == 0 ? '${pro ? (p.nationality == '海外' ? '来日' : 'プロ') : ''}初${tags[i]}' : '初${tags[i]}'].join('・');
         if (slotLabel != null) text = text.isEmpty ? slotLabel : '$text（$slotLabel）';
         _chron(d, t.id, 'first', '$nmが$vsで$text。', pid: p.id, pt: '$vsで$text。');
+        if (tags.isNotEmpty) {
+          final prefix = p.nationality == '海外' ? '来日' : 'プロ';
+          final day = '${d.year}年${d.month}月${d.day}日';
+          for (final tg in tags) {
+            final entry = '$day ${prefix}初$tg';
+            if (!p.honors.any((h) => h.endsWith('${prefix}初$tg'))) {
+              p.honors.add(entry);
+            }
+          }
+        }
       }
     }
   }
@@ -388,11 +408,15 @@ extension ChronicleOps on AppState {
     final start = chronStart ?? DateTime(9999);
     final hasJoin = out.isNotEmpty;
     // 記録を始める前の分（入団・移籍・表彰の日付つきの節目）
-    final dm = RegExp(r'^(\d{4})年ドラフト(育成)?(\d+)位（(.+?)・(.+?)）').firstMatch(draftInfo);
+    final dm = RegExp(r'^(\d{4})年ドラフト(育成)?(\d+(?:\.5)?)位(（譲渡）)?').firstMatch(draftInfo);
     if (dm != null && !hasJoin) {
       final y = int.parse(dm.group(1)!);
-      final cat = switch (dm.group(4)) { '高校' => '高卒', '大学' => '大卒', '社会人' => '社会人', '独立' => '独立リーグ', _ => dm.group(4)! };
-      out.add((DateTime(y, 10, 31), '$cat${dm.group(2) ?? ''}ドラフト${dm.group(3)}位で${firstTeam == null || moves.isNotEmpty ? '' : '${firstTeam.name}に'}入団（${dm.group(5)}）。'));
+      final ik = dm.group(2) ?? '';
+      final r = dm.group(3)!;
+      final tr = dm.group(4) ?? '';
+      final pObj = [...teams.expand((t) => t.players), ...freeAgents.map((f) => f.player)].where((x) => x.id == pid).firstOrNull;
+      final faN = pObj?.faNeed ?? Player.faYears;
+      out.add((DateTime(y, 10, 31), '$y年$ikドラフト$r位$trで${firstTeam == null || moves.isNotEmpty ? '' : '${firstTeam.name}へ'}入団。（FA$faN年）'));
     }
     final dre = RegExp(r'^(\d{4})年(\d+)月(\d+)日 (.+)$');
     for (final mv in moves) {

@@ -503,7 +503,8 @@ class OtherLeagueEngine {
   }
 
   /// 1月1日：年を取り、力が変わり（若手は伸び、ベテランは落ちる）、引退・昇格と降格・新しい選手の補充
-  static List<String> newYear(OtherWorld w, int year, Random r) {
+  ///  retiredExNpbOut を渡すと、引退した元NPB選手 (選手, fromNpbメモ, 最終所属球団名) を格納する
+  static List<String> newYear(OtherWorld w, int year, Random r, {List<(Player, String, String)>? retiredExNpbOut}) {
     final notes = <String>[];
     for (final t in w.teams) {
       final gm = growMult(t.leagueId);
@@ -522,7 +523,11 @@ class OtherLeagueEngine {
         final old = p.age > lg.ageHi + 2 || (p.age >= 34 && p.ovr < lg.mean - 6);
         final indy = (lg.group == '米独立' || lg.group == '日本独立') && p.age >= 27 && r.nextDouble() < 0.18;
         final gone = old || indy || r.nextDouble() < 0.04;
-        if (gone && w.fromNpb.containsKey(p.id)) notes.add('${p.registeredName}（元NPB）が${t.name}を最後に引退');
+        if (gone && w.fromNpb.containsKey(p.id)) {
+          final note = w.fromNpb[p.id] ?? '';
+          notes.add('${p.registeredName}（元NPB）が${t.name}を最後に引退');
+          retiredExNpbOut?.add((p, note, t.name));
+        }
         return gone;
       });
     }

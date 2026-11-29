@@ -2528,4 +2528,105 @@ void main() {
     expect(find.text('契約年数'), findsOneWidget);
     expect(find.text('1年あたり '), findsOneWidget);
   });
+
+  test('表彰8カテゴリ分類と他リーグ引退OB抽出', () {
+    // ⑦ 8カテゴリ分類
+    expect(ScoutReport.classifyHonor('2026年11月1日 首位打者'), 'タイトル');
+    expect(ScoutReport.classifyHonor('2026年11月1日 MVP'), 'タイトル');
+    expect(ScoutReport.classifyHonor('2026年11月1日 新人王'), 'タイトル');
+    expect(ScoutReport.classifyHonor('2026年11月1日 沢村賞'), 'タイトル');
+    expect(ScoutReport.classifyHonor('2026年11月1日 カムバック賞'), 'タイトル');
+    expect(ScoutReport.classifyHonor('2026年11月1日 ベストナイン（一塁手）'), '表彰');
+    expect(ScoutReport.classifyHonor('2026年11月1日 ゴールデングラブ（遊撃手）'), '表彰');
+    expect(ScoutReport.classifyHonor('2026年6月1日 5月 月間MVP（野手）'), '表彰');
+    expect(ScoutReport.classifyHonor('2026年6月20日 交流戦MVP'), '表彰');
+    expect(ScoutReport.classifyHonor('2026年6月20日 交流戦首位打者'), '表彰');
+    expect(ScoutReport.classifyHonor('2026年4月1日 プロ初安打'), 'プロ初記録');
+    expect(ScoutReport.classifyHonor('2026年11月1日 シーズン200安打（205安打）'), 'シーズン記録');
+    expect(ScoutReport.classifyHonor('2026年11月1日 トリプルスリー'), 'シーズン記録');
+    expect(ScoutReport.classifyHonor('2026年11月1日 30本30盗塁'), 'シーズン記録');
+    expect(ScoutReport.classifyHonor('2026年11月1日 シーズン15勝（17勝）'), 'シーズン記録');
+    expect(ScoutReport.classifyHonor('2026年11月1日 10ホールド10セーブ'), 'シーズン記録');
+    expect(ScoutReport.classifyHonor('2026年11月1日 首位打者 2位（.318）'), 'シーズン記録');
+    expect(ScoutReport.classifyHonor('2026年11月1日 最多二塁打（38二塁打）'), 'シーズン記録');
+    expect(ScoutReport.classifyHonor('2026年11月1日 最多三振（145三振）'), 'シーズン記録');
+    expect(ScoutReport.classifyHonor('2026年11月1日 3年連続100安打'), 'シーズン連続記録');
+    expect(ScoutReport.classifyHonor('2026年6月10日 サイクル安打'), '試合記録');
+    expect(ScoutReport.classifyHonor('2026年6月10日 1試合4安打'), '試合記録');
+    expect(ScoutReport.classifyHonor('2026年6月10日 1試合15奪三振'), '試合記録');
+    expect(ScoutReport.classifyHonor('2026年6月10日 ノーヒットノーラン'), '試合記録');
+    expect(ScoutReport.classifyHonor('2026年6月10日 完全試合'), '試合記録');
+    expect(ScoutReport.classifyHonor('2026年7月5日 15試合連続安打'), '連続試合記録');
+    expect(ScoutReport.classifyHonor('2026年6月3日 通算100本塁打達成（東新）'), '通算記録');
+
+    // ⑤ 他リーグで引退した元NPB選手が retiredExNpbOut に収集される
+    final kboTeam = OTeam(id: 'KBO_1', name: 'ソウル', short: 'ソウル', leagueId: 'KBO');
+    final vet = Player(
+      id: 'ex_npb_vet_1',
+      lastName: '引退',
+      firstName: '太郎',
+      isPitcher: false,
+      mainPos: '外野手',
+      age: 42,
+      proYears: 18,
+    );
+    kboTeam.players.add(vet);
+    final world = OtherWorld(
+      teams: [kboTeam],
+      simDate: DateTime(2026, 12, 31),
+      seasonYear: 2026,
+      fromNpb: {vet.id: '2026年12月 移籍（東新→ソウル）'},
+    );
+    final retiredOut = <(Player, String, String)>[];
+    OtherLeagueEngine.newYear(world, 2027, Random(1), retiredExNpbOut: retiredOut);
+    expect(retiredOut.any((e) => e.$1.id == vet.id && e.$2.contains('東新') && e.$3 == 'ソウル'), isTrue);
+  });
+
+  testWidgets('契約更改の再契約選手は新人扱いにならず、表彰タブで初・連続回数と年なし記録も表示される', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    late AppState app;
+    late Team my;
+    late Player vet;
+    await tester.runAsync(() async {
+      app = AppState(AppDatabase(NativeDatabase.memory()));
+      while (!app.loaded) {
+        await Future.delayed(const Duration(milliseconds: 10));
+      }
+      my = app.teams.first;
+      app.myTeamId = my.id;
+      app.currentDate = DateTime(app.startYear, 11, 20);
+      vet = my.players.firstWhere((x) => !x.ikusei && x.proYears >= 5);
+      vet.offJoin = app.offseasonYear;
+      vet.contractYears = 1;
+      my.players = [vet];
+      vet.honors = [
+        '2026年11月1日 首位打者',
+        '2027年11月1日 首位打者',
+        '2029年11月1日 首位打者',
+        '通算1000安打達成',
+      ];
+    });
+
+    // ② ContractScreen で再契約済みベテランは「契約済み」になり「新人（来年から）」にならない
+    await tester.pumpWidget(MaterialApp(home: ContractScreen(app: app)));
+    await tester.pumpAndSettle();
+    expect(find.text('契約済み'), findsWidgets);
+    expect(find.text('新人（来年から）'), findsNothing);
+
+    // ⑦ ScoutReport 表彰タブ：初・2年連続2回目・3回目＋年なし記録も欠落しない
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ScoutReport(player: vet, appState: app, team: my, onClose: () {}),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('経歴').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('表彰').first);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('首位打者（初）'), findsOneWidget);
+    expect(find.textContaining('首位打者（2年連続2回目）'), findsOneWidget);
+    expect(find.textContaining('首位打者（3回目）'), findsOneWidget);
+    expect(find.textContaining('通算1000安打達成'), findsOneWidget);
+  });
 }

@@ -45,6 +45,9 @@ class ScoutReport extends StatefulWidget {
   final VoidCallback? onEditName;
   const ScoutReport({super.key, required this.player, required this.appState, this.team, this.actions, required this.onClose, this.onEditName});
 
+  /// 表彰・記録を8カテゴリ（タイトル系2＋試合系6）に分類
+  static String classifyHonor(String h) => _ScoutReportState.classifyHonor(h);
+
   @override
   State<ScoutReport> createState() => _ScoutReportState();
 }
@@ -972,7 +975,50 @@ class _ScoutReportState extends State<ScoutReport> {
   static bool _isPosLeader(String h) => _posLeaderKeys.any((k) => h.contains(k));
   static bool _isNegLeader(String h) => _negLeaderKeys.any((k) => h.contains(k));
   static bool _isLeaderRecord(String h) => _isPosLeader(h) || _isNegLeader(h);
-  static bool _isRecord(String h) => h.contains('達成') || h.contains('プロ初') || _isLeaderRecord(h);
+
+  /// 表彰・記録を8カテゴリ（タイトル系2＋試合系6）に分類
+  static String classifyHonor(String h) {
+    if (h.contains('プロ初') || h.contains('来日初')) return 'プロ初記録';
+    if (h.contains('年連続')) return 'シーズン連続記録';
+    if (h.contains('試合連続') || h.contains('連続試合') || h.contains('打席連続') || h.contains('打数連続') || h.contains('イニング連続') || h.contains('連続無失点')) {
+      return '連続試合記録';
+    }
+    if (h.contains('サイクル安打') || h.contains('ノーヒット') || h.contains('ノーヒッター') || h.contains('完全試合') || h.contains('1試合')) {
+      return '試合記録';
+    }
+    if (h.contains('通算')) return '通算記録';
+    if (h.contains('ベストナイン') ||
+        h.contains('ゴールデングラブ') ||
+        h.contains('月間MVP') ||
+        h.contains('交流戦') ||
+        h.contains('オールスター') ||
+        h.contains('日本シリーズMVP') ||
+        h.contains('CS MVP')) {
+      return '表彰';
+    }
+    if (h.contains('2位') ||
+        h.contains('3位') ||
+        h.contains('シーズン') ||
+        h.contains('トリプルスリー') ||
+        h.contains('3割30本') ||
+        RegExp(r'\d+本\d+盗塁').hasMatch(h) ||
+        RegExp(r'\d+ホールド\d+セーブ').hasMatch(h) ||
+        _isLeaderRecord(h) ||
+        h.contains('保持者') ||
+        h.contains('NPB記録') ||
+        h.contains('日本記録') ||
+        h.contains('歴代1位')) {
+      return 'シーズン記録';
+    }
+    if (h.contains('達成')) return '通算記録';
+    return 'タイトル';
+  }
+
+  static bool _isRecord(String h) {
+    final c = classifyHonor(h);
+    return c != 'タイトル' && c != '表彰';
+  }
+
   List<String> get _titles => [for (final h in p.honors) if (!_isRecord(h)) h];
 
   /// 入団の経緯。記録が無い選手は、プロ年数・出身から推定（ゲーム開始時の球団に入団したとする）
@@ -1059,32 +1105,26 @@ class _ScoutReportState extends State<ScoutReport> {
   // ---------------- 経歴タブ ----------------
   /// 経歴タブ（案C）：成績（年度別の表＋通算）・表彰・年表（移籍）・能力の変化の小さなタブ
   Widget _careerView() {
-    // 表彰・記録を年ごとに（実際の記録）
-    final byYear = <int, List<String>>{};
-    for (final h in p.honors) {
-      final m = RegExp(r'^(\d{4})年').firstMatch(h);
-      byYear.putIfAbsent(m == null ? 0 : int.parse(m.group(1)!), () => []).add(h);
-    }
     (String, Color, Color, Color) honorStyle(String h) {
-      if (h.contains('保持者') || h.contains('NPB記録') || h.contains('日本記録') || h.contains('歴代1位') || h.contains('シーズン最多')) {
-        return ('現1位記録', const Color(0xFFFFE4E6), const Color(0xFFFB7185), const Color(0xFF9F1239));
+      switch (classifyHonor(h)) {
+        case 'タイトル':
+          return ('タイトル', const Color(0xFFFEF3C7), const Color(0xFFF59E0B), const Color(0xFF92400E));
+        case '表彰':
+          return ('表彰', const Color(0xFFF3E8FF), const Color(0xFFC084FC), const Color(0xFF6B21A8));
+        case 'プロ初記録':
+          return ('プロ初記録', const Color(0xFFE0F2FE), const Color(0xFF38BDF8), const Color(0xFF0369A1));
+        case 'シーズン記録':
+          return ('シーズン記録', const Color(0xFFCCFBF1), const Color(0xFF2DD4BF), const Color(0xFF0F766E));
+        case 'シーズン連続記録':
+          return ('シーズン連続', const Color(0xFFDCFCE7), const Color(0xFF4ADE80), const Color(0xFF166534));
+        case '試合記録':
+          return ('試合記録', const Color(0xFFFFEDD5), const Color(0xFFFB923C), const Color(0xFF9A3412));
+        case '連続試合記録':
+          return ('連続試合', const Color(0xFFE0E7FF), const Color(0xFF818CF8), const Color(0xFF3730A3));
+        case '通算記録':
+        default:
+          return ('通算記録', const Color(0xFFDBEAFE), const Color(0xFF60A5FA), const Color(0xFF1E40AF));
       }
-      if (_isNegLeader(h)) {
-        return ('記録(－)', const Color(0xFFE2E8F0), const Color(0xFF94A3B8), const Color(0xFF334155));
-      }
-      if (_isPosLeader(h)) {
-        return ('記録(＋)', const Color(0xFFCCFBF1), const Color(0xFF2DD4BF), const Color(0xFF0F766E));
-      }
-      if (h.contains('連続')) {
-        return ('連続記録', const Color(0xFFDCFCE7), const Color(0xFF4ADE80), const Color(0xFF166534));
-      }
-      if (h.contains('ベストナイン') || h.contains('ゴールデングラブ') || h.contains('月間MVP') || h.contains('新人王') || h.contains('カムバック賞')) {
-        return ('表彰', const Color(0xFFF3E8FF), const Color(0xFFC084FC), const Color(0xFF6B21A8));
-      }
-      if (h.contains('通算') || h.contains('達成') || h.contains('プロ初') || h.contains('ノーヒット') || h.contains('完全試合') || h.contains('サイクル安打')) {
-        return ('通算記録', const Color(0xFFDBEAFE), const Color(0xFF60A5FA), const Color(0xFF1E40AF));
-      }
-      return ('タイトル', const Color(0xFFFEF3C7), const Color(0xFFF59E0B), const Color(0xFF92400E));
     }
 
     String enrichLeaderText(String raw, PlayerStats st) {
@@ -1099,12 +1139,12 @@ class _ScoutReportState extends State<ScoutReport> {
       return raw;
     }
 
-    Widget honorRow(String yearText, String h, PlayerStats st, {bool est = false}) {
+    Widget honorRow(String yearText, String h, PlayerStats st, {bool est = false, String extraSuffix = ''}) {
       final (cat, bg, border, fg) = honorStyle(h);
       final dm = RegExp(r'^(\d{4})年(?:(\d+)月(\d+)日)?\s*(.*)$').firstMatch(h);
       final dateLabel = dm != null && dm.group(2) != null ? '${dm.group(1)}/${dm.group(2)}/${dm.group(3)}' : yearText;
       final body = enrichLeaderText(dm != null ? dm.group(4)! : h, st);
-      final text = body + (est ? '（推定）' : '');
+      final text = '$body$extraSuffix${est ? '（推定）' : ''}';
       return Container(
         margin: const EdgeInsets.only(bottom: 4),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -1116,11 +1156,11 @@ class _ScoutReportState extends State<ScoutReport> {
         child: Row(children: [
           SizedBox(width: 76, child: Text(dateLabel, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800))),
           Container(
-            width: 66,
+            width: 74,
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(vertical: 1),
             decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(3), border: Border.all(color: border)),
-            child: Text(cat, style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: fg)),
+            child: Text(cat, style: TextStyle(fontSize: 9.0, fontWeight: FontWeight.w800, color: fg)),
           ),
           const SizedBox(width: 8),
           Expanded(child: Text(text, style: const TextStyle(fontSize: 11.5, color: _ink))),
@@ -1134,38 +1174,13 @@ class _ScoutReportState extends State<ScoutReport> {
       builder: (context, snap) {
         final hist = snap.data?.$1 ?? const <(int, String, PlayerStats, PlayerStats)>[];
         final pre = snap.data?.$2 ?? const <PreYear>[];
-        final preYears = {for (final y in pre) y.year};
-        final years = <int>{...hist.map((h) => h.$1), app.startYear as int, ...byYear.keys.where((y) => y > 0 && !preYears.contains(y))};
-        final first = hist.isEmpty ? app.startYear as int : hist.first.$1;
-        final t = _team;
+        final statsByYear = <int, PlayerStats>{
+          for (final y in pre) y.year: y.stats,
+          for (final h in hist) h.$1: h.$3,
+          app.startYear as int: p.seasonStats,
+        };
         // タイトル・表彰（実際＋推定）
         final estTitles = [for (final y in pre) for (final h in y.honors) if (!_isRecord(h)) h];
-        // ---- 年度別の行（推定＝＊）----
-        final rows = <(String, String, PlayerStats, List<String>, bool, bool)>[]; // 年・球団・成績・その年の表彰と記録・推定・今季
-        if (pre.isNotEmpty) {
-          for (final y in pre) {
-            rows.add(('${y.year}＊', _teamName(y.teamId), y.stats, [...byYear[y.year] ?? const <String>[], ...y.honors], true, false));
-          }
-        } else if (p.career.games > hist.fold<int>(0, (a, h) => a + h.$3.games)) {
-          rows.add(('〜${first - 1}', '開始前', _minus(p.career, hist.fold(PlayerStats(), (a, h) => a..add(h.$3))), byYear[0] ?? const <String>[], true, false));
-        }
-        for (final y in years.toList()..sort()) {
-          final rowsY = hist.where((h) => h.$1 == y).toList();
-          final hs = byYear[y] ?? const <String>[];
-          if (y == app.startYear && rowsY.isEmpty) {
-            for (final sp in p.seasonSplits) {
-              final st = sp['stats'] is Map ? PlayerStats.fromJson(Map<String, dynamic>.from(sp['stats'] as Map)) : PlayerStats();
-              rows.add(('$y', _teamName('${sp['team']}'), st, const <String>[], false, false));
-            }
-            rows.add(('$y', t == null ? '−' : _teamName(t.id), p.seasonStats, hs, false, true));
-          } else if (rowsY.isEmpty) {
-            if (hs.isNotEmpty) rows.add(('$y', '', PlayerStats(), hs, false, false));
-          } else {
-            for (var i = 0; i < rowsY.length; i++) {
-              rows.add(('$y', _teamName(rowsY[i].$2), rowsY[i].$3, i == rowsY.length - 1 ? hs : const <String>[], false, false));
-            }
-          }
-        }
         final pit = p.isPitcher && !p.twoWay;
         final statsView = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(_entryText(pre, hist), style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
@@ -1193,11 +1208,44 @@ class _ScoutReportState extends State<ScoutReport> {
           final m2 = RegExp(r'\d{4}年(\d+)').firstMatch(h);
           return m2 != null ? (int.parse(m2.group(1)!), 1) : (11, 30);
         }
-        final chronologicalHonors = <(int, int, int, String, String, PlayerStats, bool)>[
-          for (final r in rows)
-            for (final h in r.$4)
-              (int.tryParse(r.$1.replaceAll(RegExp(r'[^0-9]'), '')) ?? 9999, honorMd(h).$1, honorMd(h).$2, r.$1, h, r.$3, r.$5),
-        ]..sort((a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : (a.$2 != b.$2 ? a.$2.compareTo(b.$2) : a.$3.compareTo(b.$3)));
+        String honorBodyKey(String h) => h.replaceFirst(RegExp(r'^\d{4}年(?:\d+月\d+日)?\s*'), '').replaceAll(RegExp(r'（[^）]*）'), '').trim();
+        final seenReal = <String>{};
+        final chronologicalHonors = <(int, int, int, String, String, PlayerStats, bool)>[];
+        for (final h in p.honors) {
+          final ym = RegExp(r'^(\d{4})年').firstMatch(h);
+          final y = ym != null ? int.parse(ym.group(1)!) : 0;
+          seenReal.add('$y|${honorBodyKey(h)}');
+          final md = honorMd(h);
+          chronologicalHonors.add((y == 0 ? 9999 : y, md.$1, md.$2, y == 0 ? '−' : '$y', h, statsByYear[y] ?? PlayerStats(), false));
+        }
+        for (final py in pre) {
+          for (final h in py.honors) {
+            if (seenReal.contains('${py.year}|${honorBodyKey(h)}')) continue;
+            final md = honorMd(h);
+            chronologicalHonors.add((py.year, md.$1, md.$2, '${py.year}＊', h, py.stats, true));
+          }
+        }
+        chronologicalHonors.sort((a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : (a.$2 != b.$2 ? a.$2.compareTo(b.$2) : a.$3.compareTo(b.$3)));
+        // タイトル系の○年連続○回目（初なら初）を時系列で集計
+        final titleCount = <String, ({int lastYear, int streak, int count})>{};
+        final honorWidgets = <Widget>[];
+        for (final it in chronologicalHonors) {
+          var suffix = '';
+          if (classifyHonor(it.$5) == 'タイトル' && !it.$5.contains('回目') && !it.$5.contains('（初）')) {
+            final key = honorBodyKey(it.$5);
+            final cur = titleCount[key];
+            if (cur == null) {
+              titleCount[key] = (lastYear: it.$1, streak: 1, count: 1);
+              suffix = '（初）';
+            } else if (cur.lastYear != it.$1) {
+              final nextStreak = (it.$1 == cur.lastYear + 1) ? cur.streak + 1 : 1;
+              final nextCount = cur.count + 1;
+              titleCount[key] = (lastYear: it.$1, streak: nextStreak, count: nextCount);
+              suffix = nextStreak >= 2 ? '（$nextStreak年連続$nextCount回目）' : '（$nextCount回目）';
+            }
+          }
+          honorWidgets.add(honorRow(it.$4, it.$5, it.$6, est: it.$7, extraSuffix: suffix));
+        }
         final honorsView = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (_titles.isNotEmpty || estTitles.isNotEmpty) ...[
             _honorsSection(estTitles),
@@ -1208,11 +1256,12 @@ class _ScoutReportState extends State<ScoutReport> {
             for (final b in const [
               ('タイトル', Color(0xFFFEF3C7), Color(0xFFF59E0B), Color(0xFF92400E)),
               ('表彰', Color(0xFFF3E8FF), Color(0xFFC084FC), Color(0xFF6B21A8)),
-              ('記録(＋)', Color(0xFFCCFBF1), Color(0xFF2DD4BF), Color(0xFF0F766E)),
-              ('記録(－)', Color(0xFFE2E8F0), Color(0xFF94A3B8), Color(0xFF334155)),
-              ('連続記録', Color(0xFFDCFCE7), Color(0xFF4ADE80), Color(0xFF166534)),
+              ('プロ初記録', Color(0xFFE0F2FE), Color(0xFF38BDF8), Color(0xFF0369A1)),
+              ('シーズン記録', Color(0xFFCCFBF1), Color(0xFF2DD4BF), Color(0xFF0F766E)),
+              ('シーズン連続', Color(0xFFDCFCE7), Color(0xFF4ADE80), Color(0xFF166534)),
+              ('試合記録', Color(0xFFFFEDD5), Color(0xFFFB923C), Color(0xFF9A3412)),
+              ('連続試合', Color(0xFFE0E7FF), Color(0xFF818CF8), Color(0xFF3730A3)),
               ('通算記録', Color(0xFFDBEAFE), Color(0xFF60A5FA), Color(0xFF1E40AF)),
-              ('現1位記録', Color(0xFFFFE4E6), Color(0xFFFB7185), Color(0xFF9F1239)),
             ])
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
@@ -1221,10 +1270,10 @@ class _ScoutReportState extends State<ScoutReport> {
               ),
           ]),
           const SizedBox(height: 6),
-          if (chronologicalHonors.isEmpty)
+          if (honorWidgets.isEmpty)
             const Text('表彰・記録はまだありません', style: TextStyle(fontSize: 11.5, color: _sub))
           else
-            for (final it in chronologicalHonors) honorRow(it.$4, it.$5, it.$6, est: it.$7),
+            ...honorWidgets,
         ]);
         final timelineView = FutureBuilder<List<(DateTime, String)>>(
           future: _timeline,
