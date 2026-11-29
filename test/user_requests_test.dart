@@ -2748,28 +2748,35 @@ void main() {
     final home = app.teams[0], away = app.teams[1];
     final byIdH = {for (final p in home.players) p.id: p};
     final hBats = [for (final e in home.lineup) if (byIdH[e.playerId] != null) byIdH[e.playerId]!];
-    // 1番: 俊足(R95), 2番: 二塁打製造型(M88/P82/R55/trajVal60), 3番: スラッガー(M85/P100/trajVal63=13.9°)
-    final speedster = hBats[0]
-      ..contactLeft = 75
-      ..contactRight = 75
-      ..power = 55
-      ..run = 95
-      ..eye = 72
-      ..setTrajectoryVal(45);
-    final doubler = hBats[1]
-      ..contactLeft = 88
-      ..contactRight = 88
-      ..power = 82
-      ..run = 55
-      ..eye = 75
-      ..setTrajectoryVal(60);
-    final slugger = hBats[2]
+    // 1〜5番: ミート70/75/80/85/90（標準パワー65・弾道50）でミート→打率カーブを検証
+    // 6番: スラッガー(M85/P100/13.9°), 7番: 俊足(M75/P55/R95)
+    final curveBats = <int, Player>{};
+    final meets = [70, 75, 80, 85, 90];
+    for (var i = 0; i < meets.length; i++) {
+      final m = meets[i];
+      hBats[i]
+        ..contactLeft = m
+        ..contactRight = m
+        ..power = 65
+        ..run = 60
+        ..eye = 65
+        ..setTrajectoryVal(50);
+      curveBats[m] = hBats[i];
+    }
+    final slugger = hBats[5]
       ..contactLeft = 85
       ..contactRight = 85
       ..power = 100
       ..run = 60
       ..eye = 78
       ..setTrajectoryVal(63);
+    final speedster = hBats[6]
+      ..contactLeft = 75
+      ..contactRight = 75
+      ..power = 55
+      ..run = 95
+      ..eye = 72
+      ..setTrajectoryVal(45);
     for (final p in [...home.players, ...away.players]) {
       p.seasonStats = PlayerStats();
     }
@@ -2781,19 +2788,22 @@ void main() {
         p.energy = p.maxEnergy;
       }
     }
-    final ss = slugger.seasonStats, sp = speedster.seasonStats, dbSt = doubler.seasonStats;
+    final ss = slugger.seasonStats, sp = speedster.seasonStats;
     final all3B = [for (final p in [...home.players, ...away.players]) if (!p.isPitcher) p.seasonStats.triples]..sort((a, b) => b.compareTo(a));
+    for (final m in meets) {
+      final st = curveBats[m]!.seasonStats;
+      // ignore: avoid_print
+      print('SIM156 MEET=$m(P65): AVG=${st.battingAverage.toStringAsFixed(3)} HR=${st.homeRuns} 2B=${st.doubles} 3B=${st.triples}');
+    }
     // ignore: avoid_print
-    print('SIM156 SLUGGER(M85/P100/13.9°): AVG=${ss.battingAverage.toStringAsFixed(3)} HR=${ss.homeRuns} 2B=${ss.doubles} 3B=${ss.triples} SB=${ss.stolenBases}');
-    // ignore: avoid_print
-    print('SIM156 DOUBLER(M88/P82/R55):    AVG=${dbSt.battingAverage.toStringAsFixed(3)} HR=${dbSt.homeRuns} 2B=${dbSt.doubles} 3B=${dbSt.triples} SB=${dbSt.stolenBases}');
+    print('SIM156 SLUGGER(M85/P100/13.9°): AVG=${ss.battingAverage.toStringAsFixed(3)} HR=${ss.homeRuns} 2B=${ss.doubles} 3B=${ss.triples}');
     // ignore: avoid_print
     print('SIM156 SPEEDSTER(M75/P55/R95):  AVG=${sp.battingAverage.toStringAsFixed(3)} HR=${sp.homeRuns} 2B=${sp.doubles} 3B=${sp.triples} SB=${sp.stolenBases} CS=${sp.caughtStealing}');
     // ignore: avoid_print
     print('SIM156 TOP 3B (2 teams): ${all3B.take(5).toList()}');
-    expect(ss.homeRuns, greaterThanOrEqualTo(30));
-    expect(ss.battingAverage, lessThan(0.410));
-    expect(sp.stolenBases, lessThan(90));
+    expect(ss.homeRuns, greaterThanOrEqualTo(35));
+    expect(ss.battingAverage, lessThan(0.400));
+    expect(sp.stolenBases, lessThan(80));
     await db.close();
   });
 }

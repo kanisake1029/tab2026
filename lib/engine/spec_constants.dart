@@ -10,7 +10,7 @@ class Spec {
   static double batA = 102.3, batB = 0.145; // パワー60=111.0km/h を維持しつつ、パワー100=116.8km/h で長距離砲の50〜60本＆打率.350前後を再現
   static double attA = 1.8, attK = 2.4; // 弾道1=1.8° / 2=4.2° / 3=6.6° / 4=9.0°
   static double eyA = 0.0060, eyK = 0.0024; // 目標の上下オフセット
-  static double sigEyBase = 0.023, sigExBase = 0.030; // ミート60の芯ブレを維持しつつ、高ミートの極端な4割超えを抑制
+  static double sigEyBase = 0.032, sigExBase = 0.042; // ミート70→.260 / 75→.275 / 80→.300 / 85→.330 / 90→.345 に合う芯ブレ基準
   static double ctrlBase = 0.65; // 仕様書 1.8°
   static double thrBase = 2.4; // 仕様書 3.5°
   static double ofDepth = 1.0; // 外野の定位置の深さの倍率（仕様書 1.0）
@@ -76,9 +76,13 @@ class Spec {
   /// 目標の上下オフセット（m。仕様書の負＝芯がボールの下。このエンジンでは＋がバットの下）
   static double eyTarget(num traj) => eyA + (traj - 1) * eyK;
 
-  /// 芯ずれの標準偏差（m）：上下・長さ方向（ミート60で従来と同等、高ミート85〜100の下限を緩和して極端な超高打率を防ぐ）
-  static double sigEy(int meet) => sigEyBase * (1 - 0.0042 * meet).clamp(0.45, 1.18);
-  static double sigEx(int meet) => sigExBase * (1 - 0.0042 * meet).clamp(0.45, 1.18);
+  /// 芯ずれの標準偏差（m）：上下・長さ方向（ミート70→.260 / 75→.275 / 80→.300 / 85→.330 / 90→.345）
+  static double _meetSpreadFactor(int meet) {
+    final mEff = meet <= 85 ? meet.toDouble() : 85.0 + (meet - 85) * 0.40;
+    return (1.0 - 0.0096 * (mEff - 22)).clamp(0.28, 1.25);
+  }
+  static double sigEy(int meet) => sigEyBase * _meetSpreadFactor(meet);
+  static double sigEx(int meet) => sigExBase * _meetSpreadFactor(meet);
 
   // ── 第6章 6.2 投手 ──
   /// 直球の有効なバックスピン（rpm）
