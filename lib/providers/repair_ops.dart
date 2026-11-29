@@ -2000,4 +2000,83 @@ extension RepairOps on AppState {
     debugPrint('TRAJECTORY STANDARDIZED V1: $changed');
     return changed > 0;
   }
+
+  /// NPB在籍年度（seasonRecords / preCareers / 連続在籍区間）と重複して生成された誤った abroad 履歴を除去する（1回限り）
+  Future<bool> _repairAbroadNpbOverlapV1(Map<String, String> kv, Map<String, String> dirtyKv) async {
+    const kKey = 'abroadNpbCleanV1';
+    if (kv[kKey] == '1') return false;
+    kv[kKey] = '1';
+    dirtyKv[kKey] = '1';
+
+    final npbYearsByPid = <String, Set<int>>{};
+    try {
+      final rows = await (db.select(db.seasonRecords)..where((t) => t.kind.equals('player') | t.kind.equals('pre'))).get();
+      for (final r in rows) {
+        npbYearsByPid.putIfAbsent(r.refId, () => <int>{}).add(r.season);
+      }
+      final preMap = await preCareers();
+      for (final e in preMap.entries) {
+        final set = npbYearsByPid.putIfAbsent(e.key, () => <int>{});
+        for (final py in e.value) {
+          set.add(py.year);
+        }
+      }
+    } catch (_) {
+      return false;
+    }
+
+    final seen = Set<Player>.identity();
+    final all = <Player>[
+      ...teams.expand((t) => t.players),
+      ...freeAgents.map((f) => f.player),
+      ...?otherWorld?.allPlayers,
+    ];
+    final npbActiveIds = {for (final t in teams) for (final p in t.players) p.id};
+    final lineRe = RegExp(r'^(\d{4})\s*[　 ]');
+    var fixed = 0;
+
+    for (final p in all) {
+      if (!seen.add(p) || p.abroad.isEmpty) continue;
+      final npbSet = <int>{...?npbYearsByPid[p.id]};
+      if (npbActiveIds.contains(p.id)) {
+        final py = max(1, p.proYears);
+        for (var y = startYear - py + 1; y <= startYear; y++) {
+          npbSet.add(y);
+        }
+      }
+      if (npbSet.isEmpty) continue;
+      final hasLeftNpb = p.moves.any((mv) => mv.contains('ポスティング') || mv.contains('海外FA') || mv.contains('MLB') || mv.contains('退団') || mv.contains('自由契約') || mv.contains('戦力外'));
+      if (npbSet.length >= 2 && !hasLeftNpb) {
+        final lo = npbSet.reduce(min), hi = npbSet.reduce(max);
+        if (hi - lo <= 15) {
+          for (var y = lo; y <= hi; y++) {
+            npbSet.add(y);
+          }
+        }
+      }
+
+      final aligned = p.abroadStats.length == p.abroad.length;
+      final keptLines = <String>[];
+      final keptStats = <PlayerStats>[];
+      var removed = false;
+      for (var i = 0; i < p.abroad.length; i++) {
+        final line = p.abroad[i];
+        final m = lineRe.firstMatch(line);
+        final y = m != null ? int.tryParse(m.group(1)!) : null;
+        if (y != null && npbSet.contains(y)) {
+          removed = true;
+          continue;
+        }
+        keptLines.add(line);
+        if (aligned) keptStats.add(p.abroadStats[i]);
+      }
+      if (removed) {
+        p.abroad = keptLines;
+        if (aligned) p.abroadStats = keptStats;
+        fixed++;
+      }
+    }
+    debugPrint('ABROAD NPB OVERLAP CLEAN V1: $fixed');
+    return fixed > 0;
+  }
 }

@@ -2806,6 +2806,41 @@ void main() {
     expect(sp.stolenBases, lessThan(80));
     await db.close();
   });
+
+  test('元NPB外国人選手のNPB在籍年と海外履歴の重複・往復バグが防止・除去される', () {
+    final p = Player(
+      id: 'reyes_test',
+      lastName: 'レイエス',
+      firstName: 'アドニス',
+      isPitcher: false,
+      nationality: '海外',
+      origin: 'ドミニカ',
+      mainPos: '外野手',
+      age: 30,
+      proYears: 5,
+      abroad: [
+        '2027　メキシカン・QUI　90試合 打率.280 12本 45打点 OPS.810',
+        '2025　3A・OKC　80試合 打率.270 10本 40打点 OPS.790', // NPB在籍年と重複した誤データ
+        '2024　メキシカン・QUI　70試合 打率.290 8本 35打点 OPS.820', // NPB連続在籍中の抜け年に入った誤データ
+        '2022　3A・OKC　110試合 打率.285 15本 55打点 OPS.840',
+      ],
+    );
+    // CareerPath.unified は NPB連続在籍(2023..2025)中の海外重複を除外し、往復しない
+    final steps = CareerPath.unified(
+      p,
+      npbStints: const [(2023, 'ソフトクリーム'), (2025, 'ソフトクリーム')],
+      currentTeamLabel: 'メキシカン・QUI',
+      currentYear: 2027,
+    );
+    expect(steps.where((s) => s.contains('ソフトクリーム')).length, 1);
+    expect(steps.any((s) => s.contains('ソフトクリーム（2023〜2025）')), isTrue);
+    expect(steps.any((s) => s.contains('メキシカン・QUI（2027）')), isTrue);
+
+    // ForeignEngine.ensureFullProHistory も npbYears の誤った abroad 行を自動除去する
+    ForeignEngine.ensureFullProHistory(p, 2027, npbYears: {2023, 2024, 2025}, inOtherLeague: true);
+    expect(p.abroad.any((l) => l.startsWith('2023') || l.startsWith('2024') || l.startsWith('2025')), isFalse);
+    expect(p.abroad.any((l) => l.startsWith('2027')), isTrue);
+  });
 }
 
 String _json(Map<String, dynamic> m) =>

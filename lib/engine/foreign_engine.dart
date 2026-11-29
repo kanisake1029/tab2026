@@ -192,11 +192,16 @@ class ForeignEngine {
 
     final lineRe = RegExp(r'^(\d{4})\s*[　 ]\s*([^　 ]+)\s*[　 ]\s*(.+)$');
     final existingByYear = <int, List<(String, PlayerStats)>>{};
+    var pruned = false;
     for (var i = 0; i < p.abroad.length; i++) {
       final line = p.abroad[i];
       final m = lineRe.firstMatch(line);
       if (m == null) continue;
       final y = int.parse(m.group(1)!);
+      if (npbYears.contains(y)) {
+        pruned = true;
+        continue;
+      }
       final st = i < p.abroadStats.length ? p.abroadStats[i] : AbroadStats.fromLine(p, line, isPitcher: p.isPitcher);
       existingByYear.putIfAbsent(y, () => []).add((line, st));
     }
@@ -249,7 +254,7 @@ class ForeignEngine {
       added = true;
     }
 
-    if (!added && p.abroadStats.length == p.abroad.length) return;
+    if (!added && !pruned && p.abroadStats.length == p.abroad.length) return;
     final yearsDesc = existingByYear.keys.toList()..sort((a, b) => b.compareTo(a));
     final newLines = <String>[];
     final newStats = <PlayerStats>[];

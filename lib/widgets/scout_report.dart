@@ -133,6 +133,15 @@ class _ScoutReportState extends State<ScoutReport> {
       if (ot == null)
         for (int y = sy - py + 1; y <= sy; y++) y,
     };
+    final hasLeftNpb = p.moves.any((mv) => mv.contains('ポスティング') || mv.contains('海外FA') || mv.contains('MLB') || mv.contains('退団') || mv.contains('自由契約') || mv.contains('戦力外'));
+    if (npbSet.length >= 2 && !hasLeftNpb) {
+      final lo = npbSet.reduce(min), hi = npbSet.reduce(max);
+      if (hi - lo <= 15) {
+        for (var y = lo; y <= hi; y++) {
+          npbSet.add(y);
+        }
+      }
+    }
     final indieDefault = (ot != null && OtherLeagueEngine.leagues[ot.leagueId]?.group == '日本独立')
         ? '${OtherLeagueEngine.leagues[ot.leagueId]!.name.replaceAll('リーグ', '')}・${ot.short}'
         : null;
@@ -720,7 +729,9 @@ class _ScoutReportState extends State<ScoutReport> {
           final pre = snap.data?.$2 ?? const <PreYear>[];
           final thirdHist = snap.data?.$3 ?? const <(int, String, PlayerStats)>[];
           final sy = app.startYear as int;
-          _ensureProHistory({for (final h in hist) h.$1, for (final y in pre) y.year});
+          if (snap.connectionState == ConnectionState.done) {
+            _ensureProHistory({for (final h in hist) h.$1, for (final y in pre) y.year});
+          }
           final rows = <List<String>>[];
           final total = PlayerStats();
           final known = PlayerStats(); // 年度別の記録がある分の1軍成績（通算との差は「それ以前」）

@@ -213,14 +213,34 @@ class CareerPath {
       if (!list.contains(clean)) list.add(clean);
     }
 
+    final npbYearSet = <int>{};
     for (final (y, lbl) in npbStints) {
       addYear(y, lbl);
+      npbYearSet.add(y);
+    }
+    // 同一NPB球団の在籍期間中にある抜け年（2軍専念年など）に海外移籍歴がなければNPB継続扱いとし、NPB⇔海外の不自然な往復を防ぐ
+    final hasLeftNpbMove = p.moves.any((mv) => mv.contains('ポスティング') || mv.contains('海外FA') || mv.contains('MLB') || mv.contains('退団') || mv.contains('自由契約') || mv.contains('戦力外'));
+    if (npbStints.length >= 2 && !hasLeftNpbMove) {
+      final sortedNpb = [...npbStints]..sort((a, b) => a.$1.compareTo(b.$1));
+      for (var i = 0; i < sortedNpb.length - 1; i++) {
+        final y0 = sortedNpb[i].$1, y1 = sortedNpb[i + 1].$1;
+        final t0 = sortedNpb[i].$2.replaceAll('*', '').trim();
+        final t1 = sortedNpb[i + 1].$2.replaceAll('*', '').trim();
+        if (t0 == t1 && y1 - y0 > 1 && y1 - y0 <= 6) {
+          for (var yy = y0 + 1; yy < y1; yy++) {
+            addYear(yy, t0);
+            npbYearSet.add(yy);
+          }
+        }
+      }
     }
     final lineRe = RegExp(r'^(\d{4})\s*[　 ]\s*([^　 ]+)');
     for (final l in p.abroad.reversed) {
       final m = lineRe.firstMatch(l);
       if (m == null) continue;
-      addYear(int.parse(m.group(1)!), m.group(2)!);
+      final y = int.parse(m.group(1)!);
+      if (npbYearSet.contains(y)) continue;
+      addYear(y, m.group(2)!);
     }
     if (currentTeamLabel != null && currentYear != null && !byYear.containsKey(currentYear)) {
       addYear(currentYear, currentTeamLabel);
