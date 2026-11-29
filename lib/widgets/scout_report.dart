@@ -65,20 +65,26 @@ class _ScoutReportState extends State<ScoutReport> {
   late bool _tblPitch = p.isPitcher; // 二刀流：成績の表を投球にするか
   bool get _farm => _mode == '2軍';
   late Future<List<(int, String, PlayerStats, PlayerStats)>> _history = _loadHistory();
+  late Future<List<(int, String, PlayerStats)>> _thirdHist = _loadThirdHistory();
   // ゲーム開始前の年度別の経歴（推定）
   late Future<List<PreYear>> _pre = _loadPre();
   // 年表（入団・移籍・初記録・節目）
   late Future<List<(DateTime, String)>> _timeline = _loadTimeline();
   late Future<(List<(int, String, PlayerStats, PlayerStats)>, List<PreYear>)> _both = _loadBoth();
+  late Future<(List<(int, String, PlayerStats, PlayerStats)>, List<PreYear>, List<(int, String, PlayerStats)>)> _tableData = _loadTableData();
 
   Future<List<(int, String, PlayerStats, PlayerStats)>> _loadHistory() =>
       widget.appState.playerHistory(p.id) as Future<List<(int, String, PlayerStats, PlayerStats)>>;
+  Future<List<(int, String, PlayerStats)>> _loadThirdHistory() =>
+      widget.appState is AppState ? (widget.appState as AppState).playerThirdHistory(p.id) : Future.value(const <(int, String, PlayerStats)>[]);
   Future<List<PreYear>> _loadPre() =>
       (widget.appState.preCareers() as Future<Map<String, List<PreYear>>>).then((m) => m[p.id] ?? const <PreYear>[]);
   Future<List<(DateTime, String)>> _loadTimeline() =>
       (widget.appState as AppState).playerTimeline(p);
   Future<(List<(int, String, PlayerStats, PlayerStats)>, List<PreYear>)> _loadBoth() =>
       Future.wait([_history, _pre]).then((v) => (v[0] as List<(int, String, PlayerStats, PlayerStats)>, v[1] as List<PreYear>));
+  Future<(List<(int, String, PlayerStats, PlayerStats)>, List<PreYear>, List<(int, String, PlayerStats)>)> _loadTableData() =>
+      Future.wait([_history, _pre, _thirdHist]).then((v) => (v[0] as List<(int, String, PlayerStats, PlayerStats)>, v[1] as List<PreYear>, v[2] as List<(int, String, PlayerStats)>));
 
   @override
   void didUpdateWidget(covariant ScoutReport oldWidget) {
@@ -86,9 +92,11 @@ class _ScoutReportState extends State<ScoutReport> {
     if (oldWidget.player.id != widget.player.id) {
       _tblPitch = p.isPitcher;
       _history = _loadHistory();
+      _thirdHist = _loadThirdHistory();
       _pre = _loadPre();
       _timeline = _loadTimeline();
       _both = _loadBoth();
+      _tableData = _loadTableData();
     }
   }
 
@@ -705,23 +713,32 @@ class _ScoutReportState extends State<ScoutReport> {
             child: _switch('打撃', '投球', !_tblPitch, (v) => _tblPitch = !v),
           ),
         ),
-      FutureBuilder<(List<(int, String, PlayerStats, PlayerStats)>, List<PreYear>)>(
-        future: _both,
+      FutureBuilder<(List<(int, String, PlayerStats, PlayerStats)>, List<PreYear>, List<(int, String, PlayerStats)>)>(
+        future: _tableData,
         builder: (context, snap) {
           final hist = snap.data?.$1 ?? const [];
           final pre = snap.data?.$2 ?? const <PreYear>[];
+          final thirdHist = snap.data?.$3 ?? const <(int, String, PlayerStats)>[];
           final sy = app.startYear as int;
           _ensureProHistory({for (final h in hist) h.$1, for (final y in pre) y.year});
           final rows = <List<String>>[];
           final total = PlayerStats();
           final known = PlayerStats(); // 年度別の記録がある分の1軍成績（通算との差は「それ以前」）
-          for (final h in hist) {
-            if (_mode == '3軍') continue; // 3軍は今季の分だけ
-            final s = _farm ? h.$4 : h.$3;
-            known.add(h.$3);
-            if (s.games == 0 && s.pitchApps == 0) continue;
-            rows.add(_cells('${h.$1}', _teamName(h.$2, initial: true), s));
-            total.add(s);
+          if (_mode == '3軍') {
+            for (final th in thirdHist) {
+              final s = th.$3;
+              if (s.games == 0 && s.pitchApps == 0) continue;
+              rows.add(_cells('${th.$1}', _teamName(th.$2, initial: true), s));
+              total.add(s);
+            }
+          } else {
+            for (final h in hist) {
+              final s = _farm ? h.$4 : h.$3;
+              known.add(h.$3);
+              if (s.games == 0 && s.pitchApps == 0) continue;
+              rows.add(_cells('${h.$1}', _teamName(h.$2, initial: true), s));
+              total.add(s);
+            }
           }
           final isOpen = _otherTeam == null && (app is AppState) && (app as AppState).openPeriod;
           final now = _mode == '3軍' ? p.thirdStats : (_farm ? p.farmStats : (isOpen ? p.shownStats : p.seasonStats));
@@ -752,7 +769,7 @@ class _ScoutReportState extends State<ScoutReport> {
           }
           // 今季：他リーグで分けた分は別の行、同じリーグの移籍は「前/今」の球団で1行。
           //  シーズンを締めた後（オフ）は今季の分も年度別の記録にあるので、二重に出さない
-          final closed = _mode != '3軍' && hist.any((h) => h.$1 == sy);
+          final closed = _mode == '3軍' ? thirdHist.any((h) => h.$1 == sy) : hist.any((h) => h.$1 == sy);
           for (final sp in _mode == '3軍' || closed ? const <Map>[] : p.seasonSplits) {
             final m = sp[_farm ? 'farm' : 'stats'];
             if (m is! Map) continue;

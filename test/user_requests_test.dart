@@ -2629,4 +2629,92 @@ void main() {
     expect(find.textContaining('首位打者（3回目）'), findsOneWidget);
     expect(find.textContaining('通算1000安打達成'), findsOneWidget);
   });
+
+  test('過去記録バックフィルと3軍過去年度成績の読み込み', () async {
+    SharedPreferences.setMockInitialValues({});
+    final db = AppDatabase(NativeDatabase.memory());
+    final app = AppState(db);
+    while (!app.loaded) {
+      await Future.delayed(const Duration(milliseconds: 10));
+    }
+    final my = app.teams.first;
+    final p1 = my.players.firstWhere((x) => !x.isPitcher && !x.ikusei);
+    final p2 = my.players.firstWhere((x) => !x.isPitcher && !x.ikusei && x.id != p1.id);
+
+    // 過去2年分の seasonRecords（3軍成績 'third' 含む）を保存
+    final s2024 = PlayerStats(games: 130, atBats: 480, hits: 140, homeRuns: 15, rbi: 60);
+    final s2025 = PlayerStats(games: 143, atBats: 560, hits: 205, homeRuns: 32, rbi: 105, doubles: 35);
+    final s2025Second = PlayerStats(games: 135, atBats: 500, hits: 160, homeRuns: 28, rbi: 90, doubles: 30);
+    final t2025 = PlayerStats(games: 42, atBats: 120, hits: 36, homeRuns: 4, rbi: 18);
+    await db.saveRecords(2024, [
+      SeasonRecordsCompanion.insert(
+        season: 2024,
+        kind: 'team',
+        refId: my.id,
+        teamId: my.id,
+        json: '{"name":"${my.name}","league":"${my.league}","wins":70,"losses":70,"draws":3}',
+      ),
+      SeasonRecordsCompanion.insert(
+        season: 2024,
+        kind: 'player',
+        refId: p1.id,
+        teamId: my.id,
+        json: '{"name":"${p1.registeredName}","pos":"${p1.mainPosition}","stats":${_json(s2024.toJson())},"farm":{},"third":{}}',
+      ),
+    ]);
+    await db.saveRecords(2025, [
+      SeasonRecordsCompanion.insert(
+        season: 2025,
+        kind: 'team',
+        refId: my.id,
+        teamId: my.id,
+        json: '{"name":"${my.name}","league":"${my.league}","wins":75,"losses":65,"draws":3}',
+      ),
+      SeasonRecordsCompanion.insert(
+        season: 2025,
+        kind: 'player',
+        refId: p1.id,
+        teamId: my.id,
+        json: '{"name":"${p1.registeredName}","pos":"${p1.mainPosition}","stats":${_json(s2025.toJson())},"farm":{},"third":${_json(t2025.toJson())}}',
+      ),
+      SeasonRecordsCompanion.insert(
+        season: 2025,
+        kind: 'player',
+        refId: p2.id,
+        teamId: my.id,
+        json: '{"name":"${p2.registeredName}","pos":"${p2.mainPosition}","stats":${_json(s2025Second.toJson())},"farm":{},"third":{}}',
+      ),
+    ]);
+    // 3軍の過去年度成績が取得できる
+    final thirdHist = await app.playerThirdHistory(p1.id);
+    expect(thirdHist.length, 1);
+    expect(thirdHist.first.$1, 2025);
+    expect(thirdHist.first.$3.games, 42);
+    expect(thirdHist.first.$3.hits, 36);
+
+    // 過去の awards_2025・chron_2025 を保存し、フラグを消して再ロードでバックフィルを検証
+    await db.setKv('awards_2025', '{"leagues":{"${my.league}":{"titles":[{"title":"首位打者","winners":[{"id":"${p1.id}"}]}],"mvp":{"winners":[{"id":"${p1.id}"}]}}}}');
+    await db.setKv('chron_2025', '[{"d":"2025-04-02","team":"${my.id}","k":"first","pid":"${p1.id}","pt":"プロ初安打。"}]');
+    p1.honors.clear();
+    p2.honors.clear();
+    await app.saveData();
+    await db.setKv('honorsBackfillV1', '0');
+
+    final app2 = AppState(db);
+    while (!app2.loaded) {
+      await Future.delayed(const Duration(milliseconds: 10));
+    }
+    final rp1 = app2.teams.expand((t) => t.players).firstWhere((x) => x.id == p1.id);
+    final rp2 = app2.teams.expand((t) => t.players).firstWhere((x) => x.id == p2.id);
+    expect(rp1.honors.any((h) => h.contains('2025年') && h.contains('首位打者')), isTrue);
+    expect(rp1.honors.any((h) => h.contains('2025年') && h.contains('MVP')), isTrue);
+    expect(rp1.honors.any((h) => h.contains('2025年4月2日') && h.contains('プロ初安打')), isTrue);
+    expect(rp1.honors.any((h) => h.contains('2025年') && h.contains('シーズン200安打')), isTrue);
+    expect(rp1.honors.any((h) => h.contains('2025年') && h.contains('2年連続100安打')), isTrue);
+    expect(rp2.honors.any((h) => h.contains('2025年') && h.contains('本塁打王 2位')), isTrue);
+    await db.close();
+  });
 }
+
+String _json(Map<String, dynamic> m) =>
+    '{${m.entries.where((e) => e.value is num || e.value is String || e.value is bool).map((e) => '"${e.key}":${e.value is String ? '"${e.value}"' : e.value}').join(',')}}';

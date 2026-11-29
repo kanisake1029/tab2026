@@ -292,6 +292,22 @@ class AppState extends ChangeNotifier {
     ].expand((x) => x).toList();
   }
 
+  /// 選手の3軍年度別成績（終わったシーズン。古い順）：(年度, 球団ID, 3軍成績)
+  Future<List<(int, String, PlayerStats)>> playerThirdHistory(String playerId) async {
+    final rows = await (db.select(db.seasonRecords)..where((t) => t.refId.equals(playerId) & (t.kind.equals('player') | t.kind.equals('pre')))).get();
+    rows.sort((a, b) => a.season.compareTo(b.season));
+    final out = <(int, String, PlayerStats)>[];
+    for (final r in rows) {
+      final j = jsonDecode(r.json) as Map<String, dynamic>;
+      if (j['third'] is! Map) continue;
+      final st = PlayerStats.fromJson(Map<String, dynamic>.from(j['third'] as Map));
+      if (st.games == 0 && st.pitchApps == 0) continue;
+      final teams = j['teams'] is List ? List<String>.from(j['teams'] as List) : const <String>[];
+      out.add((r.season, [...teams, r.teamId].join('/'), st));
+    }
+    return out;
+  }
+
   // ===== ゲーム開始前の経歴（推定。年度別の成績・タイトル・節目） =====
   Future<Map<String, List<PreYear>>>? _preCache;
   /// ゲーム開始前の架空の歴史（歴代のタイトル・表彰）。preCareers を読んだあとに入る
@@ -1765,7 +1781,7 @@ class AppState extends ChangeNotifier {
       for (final p in t.players) {
         rows.add(SeasonRecordsCompanion.insert(
           season: year, kind: 'player', refId: p.id, teamId: t.id,
-          json: jsonEncode({'name': p.registeredName, 'age': p.age, 'ovr': p.ovr, 'pos': p.mainPosition, 'stats': p.seasonStats.toJson(), 'farm': p.farmStats.toJson(), 'teams': p.seasonTeams, 'splits': p.seasonSplits}),
+          json: jsonEncode({'name': p.registeredName, 'age': p.age, 'ovr': p.ovr, 'pos': p.mainPosition, 'stats': p.seasonStats.toJson(), 'farm': p.farmStats.toJson(), 'third': p.thirdStats.toJson(), 'teams': p.seasonTeams, 'splits': p.seasonSplits}),
         ));
       }
     }

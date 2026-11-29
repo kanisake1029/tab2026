@@ -263,6 +263,7 @@ extension SaveOps on AppState {
       FieldingGen.fixMainPos(p); // 以前に作った他リーグの選手：メインポジションが G1 なら得意な位置に
     }
     await _loadAmateur(); // アマチュア球界（なければ作る）
+    if (await _backfillPastHonorsV1(kv, dirtyKv)) needSave = true;
     if (kv['fieldGenV1'] != '1') {
       var n = 0;
       for (final p in [...teams.expand((t) => t.players), ...freeAgents.map((f) => f.player)]) {
