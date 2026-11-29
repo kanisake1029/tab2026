@@ -87,13 +87,13 @@ class MatchSimulator {
   /// 盗塁の基本の成功率（走力60・捕手60・クイック50のとき）
   static double stealBase = 0.62;
   /// CPU が盗塁を仕掛ける頻度の倍率
-  static double cpuStealRate = 0.8;
+  static double cpuStealRate = 0.65;
   /// 盗塁を仕掛ける確率の大きさ（走力90・標準の監督・無死か1死で、1打席あたりの確率）
-  static double cpuStealCurve = 0.72;
+  static double cpuStealCurve = 0.45;
   /// 走力による差のつき方：走力がこの値だけ上がると、走る確率が e 倍（小さいほど俊足の選手に盗塁が集まる）
   static double cpuStealExp = 11.0;
   /// 2球目以降に走る判断（1球あたり、最初の球の何倍か）
-  static double cpuStealPerPitch = 0.8;
+  static double cpuStealPerPitch = 0.25;
   /// 成功の見込みで走るかを選ぶ度合い：見込みが Sel0 以下ではほぼ走らず、Sel0＋SelW で標準
   static double cpuStealSel0 = 0.1, cpuStealSelW = 0.6;
   /// 芯を外した当たりがファウルになる確率
@@ -481,20 +481,23 @@ class MatchSimulator {
 
   /// 外野へのヒットで打者走者が二塁・三塁を狙うか（判断力と得点期待値で決める）。狙って刺されることもある
   ///  def2/def3：返球が二塁・三塁に届く時刻、to2/to3：打者が着く時刻。bases は記録の塁打、outAt は刺された塁（0 なし）
-  ({int bases, int outAt}) _stretch(Player batter, double def2, double to2, double def3, double to3, int outs, double pressure, double runAdj) {
+  ({int bases, int outAt}) _stretch(Player batter, double def2, double to2, double def3, double to3, int outs, double pressure, double runAdj, {double deepTripleBonus = 0.0}) {
     double g() => sqrt(-2 * log(1 - _rand.nextDouble())) * cos(2 * pi * _rand.nextDouble());
     final j = (Judgment.runner(batter) + 60) / 2; // 一塁・三塁コーチの判断も合わせる
     final sig = Judgment.readSigma(j, pressure);
     double pSafe(double margin) => 1 / (1 + exp(-(margin + g() * sig - 0.1) / 0.12));
     final vOut = RunValue.re(0, outs + 1);
-    final v1 = RunValue.re(1, outs), v2 = RunValue.re(2, outs), v3 = RunValue.re(4, outs);
-    final p2 = pSafe(def2 - to2);
+    final v1 = RunValue.re(1, outs), v2 = RunValue.re(2, outs);
+    final p2 = pSafe(def2 - to2 - 0.22);
     if (p2 * v2 + (1 - p2) * vOut + runAdj * 0.4 <= v1) return (bases: 1, outAt: 0);
-    // 二塁へ（タッチまで 0.1秒）
-    if (to2 + g() * 0.15 > def2 + 0.1) return (bases: 1, outAt: 2);
-    final p3 = pSafe(def3 - to3);
-    if (p3 * v3 + (1 - p3) * vOut + runAdj * 0.4 <= v2) return (bases: 2, outAt: 0);
-    if (to3 + g() * 0.15 > def3 + 0.1) return (bases: 2, outAt: 3);
+    // 二塁へ（際どい二塁打をやや抑制）
+    if (to2 + g() * 0.15 > def2 - 0.10) return (bases: 1, outAt: 2);
+    // 三塁へ：深い打球・右中間〜ライト線の中継ロス（deepTripleBonus）と俊足打者の積極性を反映
+    final effDef3 = def3 + deepTripleBonus;
+    final p3 = pSafe(effDef3 - to3);
+    final needP3 = (0.72 - (batter.run - 60) * 0.0035 - runAdj * 0.14).clamp(0.54, 0.82);
+    if (p3 < needP3) return (bases: 2, outAt: 0);
+    if (to3 + g() * 0.15 > effDef3 + 0.26) return (bases: 2, outAt: 3);
     return (bases: 3, outAt: 0);
   }
 
@@ -714,7 +717,7 @@ class MatchSimulator {
           final r = currentOrder.where((x) => x.registeredName == state.runner1B).firstOrNull;
           if (r != null && r.run >= 65) {
             final lowBoost = 1 + max(0, 82 - r.run) * 0.14; // 走力70〜80の走者も、年5〜15盗塁くらいは走る
-            return min(0.85, exp((r.run - 90) / cpuStealExp) * lowBoost * cpuStealCurve * mult * cpuStealRate * outsMult * chanceMult(r, true));
+            return min(0.42, exp((r.run - 90) / cpuStealExp) * lowBoost * cpuStealCurve * mult * cpuStealRate * outsMult * chanceMult(r, true));
           }
         } else if (!blowout && state.runner2B != null && state.runner3B == null && state.runner1B == null && state.outs < 2) {
           // 三盗：足の速い走者だけ（走力75以上）
@@ -1538,7 +1541,7 @@ class MatchSimulator {
           final double rv = (!levelCenter && pClutchBonus == 0) ? 1.0 : Velo.fromNorm(pE(Velo.norm(currentSpeed.round()))) / currentSpeed;
           final double rb = ((!levelCenter && pClutchBonus == 0) || pBreakAmt <= 0) ? 1.0 : pE(pBreakAmt) / pBreakAmt;
           sw = SwingModel.swing(
-            BatterSkill(meet: bMeet, power: bPower, eye: bEye, trajectory: bTrajectory, pull: (pullTendency(batter) / 12).clamp(0.0, 1.0), lefty: effHand == 'L', bat: batter.bat),
+            BatterSkill(meet: bMeet, power: bPower, eye: bEye, trajectory: bTrajectory, trajectoryCont: (1.0 + (batter.trajectoryVal - 13) / 25.0).clamp(0.6, 4.5), pull: (pullTendency(batter) / 12).clamp(0.0, 1.0), lefty: effHand == 'L', bat: batter.bat),
             _swingRead(pitcher, batT, state.balls, state.strikes),
             IncomingPitch(
               perceivedKmh: Velo.fromNorm(pE(Velo.norm((_swingRead(pitcher, batT, state.balls, state.strikes).vFast + Velo.slotBonus(pitcher.armSlot)).round()))).toDouble(), stuff: pE(pitcher.pitchPower + pForm),
@@ -1877,10 +1880,15 @@ class MatchSimulator {
            final ofp = fielders.firstWhere((f) => f.role == catchResult.fielderRole).player;
            final cx = catchResult.catchPosition.x, cy = catchResult.catchPosition.y;
            final tThrowOf = catchResult.catchTime + 0.2 + ThrowStyle.crowHop.transfer + ofp.glove.transferDelay;
+           final distOf = _hypot(cx, cy);
+           final tripleB1 = (distOf > 76 ? 0.36 : 0.0) + (distOf > 86 ? 0.32 : 0.0) + (cx > 15 ? 0.28 : 0.0);
            final st = _stretch(batter, resolver.throwTime(catchResult.fielderRole, cx, cy, tThrowOf, 2), Running.batterToBase(batter, 2, lefty: effHand == 'L'),
-               resolver.throwTime(catchResult.fielderRole, cx, cy, tThrowOf, 3), Running.batterToBase(batter, 3, lefty: effHand == 'L'), outsBeforePlay, pressure, runAdj);
+               resolver.throwTime(catchResult.fielderRole, cx, cy, tThrowOf, 3), Running.batterToBase(batter, 3, lefty: effHand == 'L'), outsBeforePlay, pressure, runAdj,
+               deepTripleBonus: tripleB1);
            hitBases = st.bases;
-           playDesc = st.outAt == 2 ? "${catchResult.fielderRole}前へのヒット（二塁を狙うもタッチアウト）" : (hitBases == 2 ? "${catchResult.fielderRole}からの送球が返る間にツーベース！" : "${catchResult.fielderRole}前へのヒット");
+           playDesc = hitBases == 3
+               ? "${catchResult.fielderRole}が打球を処理する間にサード到達！スリーベース！"
+               : (st.outAt == 2 ? "${catchResult.fielderRole}前へのヒット（二塁を狙うもタッチアウト）" : (hitBases == 2 ? "${catchResult.fielderRole}からの送球が返る間にツーベース！" : "${catchResult.fielderRole}前へのヒット"));
            po = resolver.outfieldHit(role: catchResult.fielderRole, fx: cx, fy: cy,
                tField: catchResult.catchTime + 0.2, batterBases: hitBases, batter: batter, runners: runnersP, outsBefore: outsBeforePlay, flyBall: false, batterOutAt: st.outAt);
            playDesc += po.desc;
@@ -1953,8 +1961,10 @@ class MatchSimulator {
               if (finalDist > 45) {
                  // --- 外野へのヒット: 打者の塁打を走塁と返球の時間で決める ---
                  final double tThrow = tField + ThrowStyle.crowHop.transfer + closest.player.glove.transferDelay;
+                 final tripleB2 = (finalDist > 76 ? 0.42 : 0.0) + (finalDist > 86 ? 0.36 : 0.0) + (landing.x > 15 ? 0.32 : 0.0);
                  final st = _stretch(batter, resolver.throwTime(closest.role, landing.x, landing.y, tThrow, 2), Running.batterToBase(batter, 2, lefty: effHand == 'L'),
-                     resolver.throwTime(closest.role, landing.x, landing.y, tThrow, 3), Running.batterToBase(batter, 3, lefty: effHand == 'L'), outsBeforePlay, pressure, runAdj);
+                     resolver.throwTime(closest.role, landing.x, landing.y, tThrow, 3), Running.batterToBase(batter, 3, lefty: effHand == 'L'), outsBeforePlay, pressure, runAdj,
+                     deepTripleBonus: tripleB2);
                  hitBases = st.bases;
                  if (hitBases == 3) {
                     playDesc = "${closest.role}が打球を処理する間にサード到達！スリーベース！";

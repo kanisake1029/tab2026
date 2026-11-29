@@ -219,10 +219,14 @@ class GrowthEngine {
     return ph.expMultiplier;
   }
 
+  /// 弾道の経験値成長倍率：パワーが高いほど弾道が上がりやすい（パワー55付近で×1.0、100で×1.70）
+  static double trajectoryPowerMult(int power) => (0.65 + (power - 30) * 0.015).clamp(0.55, 1.70);
+
   /// EXP を足し（マイナスなら引き）、必要量ごとに能力を上げ下げする。変化した量を返す
   static int addExp(Player p, GrowthStat s, double amount) {
     if (amount == 0) return 0;
-    var e = (p.exp[s.key] ?? 0) + amount.round();
+    final effAmount = (s.key == 'trajectoryVal' && amount > 0) ? amount * trajectoryPowerMult(p.power) : amount;
+    var e = (p.exp[s.key] ?? 0) + effAmount.round();
     var v = s.get(p);
     final before = v;
     while (e >= needExp(s, v)) {

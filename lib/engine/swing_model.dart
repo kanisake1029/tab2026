@@ -8,10 +8,12 @@ import 'vec3.dart';
 /// 打者の能力（スイングに使うもの）
 class BatterSkill {
   final int meet, power, eye, trajectory; // ミート・パワー・選球眼・弾道（1〜4）
+  final double? trajectoryCont; // 連続弾道（1.0〜4.5程度。null なら trajectory を使用）
   final double pull; // 引っ張りの癖（0〜1）
   final bool lefty; // 左打席
   final Bat bat;
-  const BatterSkill({required this.meet, required this.power, required this.eye, required this.trajectory, required this.pull, required this.lefty, required this.bat});
+  const BatterSkill({required this.meet, required this.power, required this.eye, required this.trajectory, this.trajectoryCont, required this.pull, required this.lefty, required this.bat});
+  double get traj => trajectoryCont ?? trajectory.toDouble();
 }
 
 /// 打者の読み（配球の読み合い：第1層のベイズ事前分布）
@@ -116,13 +118,13 @@ class SwingModel {
     // 苦手コースは攻め続けるだけで抑えきれないよう、マイナス補正を穏やかに抑える
     final cbEff = courseBias < 0 ? (courseBias * 0.45).clamp(-0.5, 0.0) : (courseBias * 0.75).clamp(0.0, 0.85);
     final dtRaw = p.time - p.time * p.speedKmh / vExp; // ＋＝球が予想より遅い → 打者は早い
-    final sigT = (0.0122 - (b.meet - 60) * 0.00022).clamp(0.002, 0.022) * noiseScale * timingScale * (twoStrikes ? 0.9 : 1.0) * vMul * (1.0 - cbEff * 0.12);
+    final sigT = (0.0122 - (b.meet - 60) * 0.00014).clamp(0.0045, 0.022) * noiseScale * timingScale * (twoStrikes ? 0.9 : 1.0) * vMul * (1.0 - cbEff * 0.12);
     final dt = dtRaw * recog + _g(rnd) * sigT + b.pull * 0.004;
     // ── スイング ──
     var vBat = batSpeed(b) * speedMul * (twoStrikes ? 0.97 : 1.0) * (1.0 + cbEff * 0.025);
     if (dt.abs() > 0.06) vBat *= 0.85; // 大きく崩されると当てにいくだけ
     final zPlate = 0.75 + p.zoneZ * 0.28;
-    final attack = (Spec.bat ? Spec.attack(b.trajectory) : 3.0 + (b.trajectory - 1) * 3.0) + (0.75 - zPlate) * 14 + launchBias * 0.5;
+    final attack = (Spec.bat ? Spec.attack(b.traj) : 3.0 + (b.traj - 1) * 3.0) + (0.75 - zPlate) * 14 + launchBias * 0.5;
     final vBall = p.vel.length;
     // ── 高さのずれ（＋＝バットがボールの中心より下）──
     // 打者がボールを見て合わせられる最後の時間：キレがあるほど曲がり始めが遅く、合わせる時間が短い（変化の効きが大きい）
@@ -151,7 +153,7 @@ class SwingModel {
     eyLate *= track;
     final descend = vBall * m.sin(-p.vaa * deg); // ボールの落ちる速さ（m/s）
     final eyTiming = dt * (descend - vBat * m.sin(attack * deg)) * 0.5;
-    final aim = (Spec.bat ? Spec.eyTarget(b.trajectory) : aimBase + (b.trajectory - 2) * 0.002) + launchBias * 0.0008;
+    final aim = (Spec.bat ? Spec.eyTarget(b.traj) : aimBase + (b.traj - 2) * 0.002) + launchBias * 0.0008;
     // 球威：芯を外しやすい（70 を基準に1ごとに stuffK）
     final stuffMul = (1 + (p.stuff - 74) * stuffK).clamp(0.75, 1.35);
     // 変化量：小〜中くらいの変化は当たるが芯を外す（山形。大きい変化は空振りで効き、当たれば芯ずれは小さめ）。キレも芯を外す

@@ -7,10 +7,10 @@ class Spec {
   static bool on = true;
 
   // ── 係数（式の形は仕様書。大きさは NPB に合わせ直した値。仕様書の原値はコメント）──
-  static double batA = 103.8, batB = 0.12; // 仕様書 100 + 0.38×パワー km/h。本塁打王 約50本に合わせ、パワー60 の速さはそのままで傾きを 0.21 → 0.12（2026-11-11）
-  static double attA = 2, attK = 1.8; // 仕様書 2° + (弾道−1)×5°。高い弾道が本塁打に偏りすぎるので 3 → 1.8（2026-11-11）
-  static double eyA = 0.0062, eyK = 0.002; // 仕様書 2mm + (弾道−1)×3mm
-  static double sigEyBase = 0.038, sigExBase = 0.048; // 仕様書 22mm・45mm
+  static double batA = 102.3, batB = 0.145; // パワー60=111.0km/h を維持しつつ、パワー100=116.8km/h で長距離砲の50〜60本＆打率.350前後を再現
+  static double attA = 1.8, attK = 2.4; // 弾道1=1.8° / 2=4.2° / 3=6.6° / 4=9.0°
+  static double eyA = 0.0060, eyK = 0.0024; // 目標の上下オフセット
+  static double sigEyBase = 0.023, sigExBase = 0.030; // ミート60の芯ブレを維持しつつ、高ミートの極端な4割超えを抑制
   static double ctrlBase = 0.65; // 仕様書 1.8°
   static double thrBase = 2.4; // 仕様書 3.5°
   static double ofDepth = 1.0; // 外野の定位置の深さの倍率（仕様書 1.0）
@@ -71,14 +71,14 @@ class Spec {
   static double batSpeed(int pow) => (batA + batB * pow) / 3.6;
 
   /// 基本アタックアングル（度）
-  static double attack(int traj) => attA + (traj - 1) * attK;
+  static double attack(num traj) => attA + (traj - 1) * attK;
 
   /// 目標の上下オフセット（m。仕様書の負＝芯がボールの下。このエンジンでは＋がバットの下）
-  static double eyTarget(int traj) => eyA + (traj - 1) * eyK;
+  static double eyTarget(num traj) => eyA + (traj - 1) * eyK;
 
-  /// 芯ずれの標準偏差（m）：上下・長さ方向
-  static double sigEy(int meet) => sigEyBase * (1 - 0.0098 * meet).clamp(0.06, 1.18);
-  static double sigEx(int meet) => sigExBase * (1 - 0.0098 * meet).clamp(0.06, 1.18);
+  /// 芯ずれの標準偏差（m）：上下・長さ方向（ミート60で従来と同等、高ミート85〜100の下限を緩和して極端な超高打率を防ぐ）
+  static double sigEy(int meet) => sigEyBase * (1 - 0.0042 * meet).clamp(0.45, 1.18);
+  static double sigEx(int meet) => sigExBase * (1 - 0.0042 * meet).clamp(0.45, 1.18);
 
   // ── 第6章 6.2 投手 ──
   /// 直球の有効なバックスピン（rpm）

@@ -268,6 +268,15 @@ class Player {
   static const double maxLaunchAngle = 25.0;
   static int trajectoryFromVal(int v) => ((v.clamp(1, 100) - 1) ~/ 25 + 1).clamp(1, 4);
   static int defaultTrajectoryVal(int traj) => ((traj.clamp(1, 4) - 1) * 25 + 13).clamp(1, 100);
+  /// パワーとの相関を持たせた標準正規分布寄りの弾道内部値（1〜100）。
+  /// パワー60で平均50（10.0°・弾道2〜3境）、パワー+10ごとに+5.5、標準偏差13。
+  static int standardTrajectoryVal(int power, Random r) {
+    final u1 = (1.0 - r.nextDouble()).clamp(1e-9, 1.0);
+    final u2 = r.nextDouble();
+    final z = sqrt(-2.0 * log(u1)) * cos(2.0 * pi * u2);
+    final mean = 50.0 + (power - 60) * 0.55;
+    return (mean + z * 13.0).round().clamp(12, 95);
+  }
   double get launchAngle => minLaunchAngle + (trajectoryVal.clamp(1, 100) / 100.0) * (maxLaunchAngle - minLaunchAngle);
   void setTrajectoryVal(int v) {
     trajectoryVal = v.clamp(1, 100);

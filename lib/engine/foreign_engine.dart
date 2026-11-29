@@ -394,10 +394,12 @@ class ForeignEngine {
         p.pitches = PitchCatalog.generate(p, r, starter: p.stamina >= mean);
       } else {
         final c = s(mean - 2, 6);
+        final pw = s(mean + 9, 7);
+        final tv = Player.standardTrajectoryVal(pw, r);
         p = Player(
           id: pid, isPitcher: false, firstName: name.first, lastName: name.last, nameType: name.nameType, nationality: '海外', mainPos: pos, age: age,
-          height: 176 + r.nextInt(22), bats: ['R', 'L', 'R'][r.nextInt(3)], trajectory: [3, 3, 4, 4, 2][r.nextInt(5)],
-          contactLeft: c, contactRight: (c + _g(r) * 3).round().clamp(20, 95), power: s(mean + 9, 7), run: s(mean - 6, 8), arm: s(mean, 8),
+          height: 176 + r.nextInt(22), bats: ['R', 'L', 'R'][r.nextInt(3)], trajectory: Player.trajectoryFromVal(tv), trajectoryVal: tv,
+          contactLeft: c, contactRight: (c + _g(r) * 3).round().clamp(20, 95), power: pw, run: s(mean - 6, 8), arm: s(mean, 8),
           throwAccuracy: s(mean - 4, 7), catchSkill: s(mean - 4, 7), eye: s(mean + 8, 8), clutch: s(mean - 2, 8),
           velocity: 130, pitchPower: 20, control: 20, stamina: 20,
         );

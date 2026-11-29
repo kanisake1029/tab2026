@@ -2714,6 +2714,88 @@ void main() {
     expect(rp2.honors.any((h) => h.contains('2025年') && h.contains('本塁打王 2位')), isTrue);
     await db.close();
   });
+
+  test('弾道標準化・パワー相関・弾道経験値成長倍率と156試合打撃/走塁バランス検証', () async {
+    // 1. 弾道分布の標準化とパワー相関
+    final r = Random(42);
+    final lowVals = [for (var i = 0; i < 400; i++) Player.standardTrajectoryVal(40, r)];
+    final midVals = [for (var i = 0; i < 400; i++) Player.standardTrajectoryVal(60, r)];
+    final highVals = [for (var i = 0; i < 400; i++) Player.standardTrajectoryVal(95, r)];
+    double avgOf(List<int> xs) => xs.reduce((a, b) => a + b) / xs.length;
+    expect(avgOf(lowVals), lessThan(avgOf(midVals) - 8));
+    expect(avgOf(highVals), greaterThan(avgOf(midVals) + 12));
+    // パワー60では弾道2〜3がボリュームゾーン（70%以上）
+    final mid23 = midVals.where((v) => Player.trajectoryFromVal(v) == 2 || Player.trajectoryFromVal(v) == 3).length;
+    expect(mid23 / midVals.length, greaterThan(0.70));
+
+    // 2. 弾道経験値の成長倍率：パワーが高いほど伸びやすい
+    expect(GrowthEngine.trajectoryPowerMult(95), greaterThan(GrowthEngine.trajectoryPowerMult(60)));
+    expect(GrowthEngine.trajectoryPowerMult(60), greaterThan(GrowthEngine.trajectoryPowerMult(35)));
+    final pLow = Player(id: 'tr_low', lastName: '低', isPitcher: false, mainPos: '二塁手', power: 40, trajectoryVal: 40);
+    final pHigh = Player(id: 'tr_hi', lastName: '高', isPitcher: false, mainPos: '一塁手', power: 95, trajectoryVal: 40);
+    final trStat = GrowthEngine.statsOf(pLow).firstWhere((s) => s.key == 'trajectoryVal');
+    GrowthEngine.addExp(pLow, trStat, 2000);
+    GrowthEngine.addExp(pHigh, trStat, 2000);
+    expect(pHigh.trajectoryVal, greaterThan(pLow.trajectoryVal));
+
+    // 3. 156試合シミュレーションで スラッガー(M85/P100/13.9°)・俊足(R95)・二塁打型・標準打者の成績を確認
+    SharedPreferences.setMockInitialValues({});
+    final db = AppDatabase(NativeDatabase.memory());
+    final app = AppState(db);
+    while (!app.loaded) {
+      await Future.delayed(const Duration(milliseconds: 10));
+    }
+    final home = app.teams[0], away = app.teams[1];
+    final byIdH = {for (final p in home.players) p.id: p};
+    final hBats = [for (final e in home.lineup) if (byIdH[e.playerId] != null) byIdH[e.playerId]!];
+    // 1番: 俊足(R95), 2番: 二塁打製造型(M88/P82/R55/trajVal60), 3番: スラッガー(M85/P100/trajVal63=13.9°)
+    final speedster = hBats[0]
+      ..contactLeft = 75
+      ..contactRight = 75
+      ..power = 55
+      ..run = 95
+      ..eye = 72
+      ..setTrajectoryVal(45);
+    final doubler = hBats[1]
+      ..contactLeft = 88
+      ..contactRight = 88
+      ..power = 82
+      ..run = 55
+      ..eye = 75
+      ..setTrajectoryVal(60);
+    final slugger = hBats[2]
+      ..contactLeft = 85
+      ..contactRight = 85
+      ..power = 100
+      ..run = 60
+      ..eye = 78
+      ..setTrajectoryVal(63);
+    for (final p in [...home.players, ...away.players]) {
+      p.seasonStats = PlayerStats();
+    }
+    final sim = MatchSimulator();
+    for (var g = 0; g < 156; g++) {
+      final m = Match(date: DateTime(2026, 4, 1).add(Duration(days: g)), homeTeamId: home.id, awayTeamId: away.id, matchType: 'LEAGUE');
+      sim.simulateMatch(m, home, away);
+      for (final p in [...home.players, ...away.players]) {
+        p.energy = p.maxEnergy;
+      }
+    }
+    final ss = slugger.seasonStats, sp = speedster.seasonStats, dbSt = doubler.seasonStats;
+    final all3B = [for (final p in [...home.players, ...away.players]) if (!p.isPitcher) p.seasonStats.triples]..sort((a, b) => b.compareTo(a));
+    // ignore: avoid_print
+    print('SIM156 SLUGGER(M85/P100/13.9°): AVG=${ss.battingAverage.toStringAsFixed(3)} HR=${ss.homeRuns} 2B=${ss.doubles} 3B=${ss.triples} SB=${ss.stolenBases}');
+    // ignore: avoid_print
+    print('SIM156 DOUBLER(M88/P82/R55):    AVG=${dbSt.battingAverage.toStringAsFixed(3)} HR=${dbSt.homeRuns} 2B=${dbSt.doubles} 3B=${dbSt.triples} SB=${dbSt.stolenBases}');
+    // ignore: avoid_print
+    print('SIM156 SPEEDSTER(M75/P55/R95):  AVG=${sp.battingAverage.toStringAsFixed(3)} HR=${sp.homeRuns} 2B=${sp.doubles} 3B=${sp.triples} SB=${sp.stolenBases} CS=${sp.caughtStealing}');
+    // ignore: avoid_print
+    print('SIM156 TOP 3B (2 teams): ${all3B.take(5).toList()}');
+    expect(ss.homeRuns, greaterThanOrEqualTo(30));
+    expect(ss.battingAverage, lessThan(0.410));
+    expect(sp.stolenBases, lessThan(90));
+    await db.close();
+  });
 }
 
 String _json(Map<String, dynamic> m) =>

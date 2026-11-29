@@ -264,6 +264,7 @@ extension SaveOps on AppState {
     }
     await _loadAmateur(); // アマチュア球界（なければ作る）
     if (await _backfillPastHonorsV1(kv, dirtyKv)) needSave = true;
+    if (_standardizeTrajectoryV1(kv, dirtyKv)) needSave = true;
     if (kv['fieldGenV1'] != '1') {
       var n = 0;
       for (final p in [...teams.expand((t) => t.players), ...freeAgents.map((f) => f.player)]) {

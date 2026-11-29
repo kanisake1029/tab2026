@@ -113,13 +113,16 @@ class DraftEngine {
       _applyFielding(p, r);
     } else {
       final c = _s(r, mean, 7);
+      final pw = _s(r, mean, 9);
+      final tv = Player.standardTrajectoryVal(pw, r);
       final fieldMain = _s(r, mean + 4, 8, lo: 30, hi: 90);
       int f(String name) => pos == name ? fieldMain : _s(r, 40, 8, lo: 20, hi: 70);
       p = Player(
         id: id, isPitcher: false, firstName: first, lastName: last, mainPos: pos, age: age,
-        bats: bats, throws: bats == 'L' && r.nextBool() ? 'L' : 'R', height: 168 + r.nextInt(22), trajectory: [1, 2, 2, 2, 3, 3, 4][r.nextInt(7)],
+        bats: bats, throws: bats == 'L' && r.nextBool() ? 'L' : 'R', height: 168 + r.nextInt(22),
+        trajectory: Player.trajectoryFromVal(tv), trajectoryVal: tv,
         contactLeft: (c + _g(r) * 3).round().clamp(15, 92), contactRight: (c + _g(r) * 3).round().clamp(15, 92),
-        power: _s(r, mean, 9), run: _s(r, mean + 2, 9), arm: _s(r, mean + 2, 8), throwAccuracy: _s(r, mean, 8), catchSkill: _s(r, mean, 8),
+        power: pw, run: _s(r, mean + 2, 9), arm: _s(r, mean + 2, 8), throwAccuracy: _s(r, mean, 8), catchSkill: _s(r, mean, 8),
         eye: _s(r, mean + 5, 8), clutch: _s(r, 55, 10),
         fieldP: 20, fieldC: f('捕手'), field1B: max(f('一塁手'), 45), field2B: f('二塁手'), field3B: f('三塁手'), fieldSS: f('遊撃手'),
         fieldLF: max(f('左翼手'), 40), fieldCF: f('中堅手'), fieldRF: max(f('右翼手'), 40),

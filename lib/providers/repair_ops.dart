@@ -1973,4 +1973,31 @@ extension RepairOps on AppState {
     debugPrint('HONORS BACKFILL V1: +$added');
     return added > 0;
   }
+
+  /// 既存選手の弾道分布をパワーとの相関付き正規分布へ1回だけ標準化する
+  bool _standardizeTrajectoryV1(Map<String, String> kv, Map<String, String> dirtyKv) {
+    const kKey = 'trajStdV1';
+    if (kv[kKey] == '1') return false;
+    kv[kKey] = '1';
+    dirtyKv[kKey] = '1';
+    final seen = Set<Player>.identity();
+    final all = <Player>[
+      ...teams.expand((t) => t.players),
+      ...freeAgents.map((f) => f.player),
+      ...foreignPool,
+      ...?otherWorld?.allPlayers,
+      ...prospects.map((x) => x.player),
+      ...?amWorld?.players.map((x) => x.player),
+    ];
+    var changed = 0;
+    for (final p in all) {
+      if (!seen.add(p) || (p.isPitcher && !p.twoWay)) continue;
+      final r = Random(p.id.hashCode ^ 0x5452414A);
+      final tv = Player.standardTrajectoryVal(p.power, r);
+      p.setTrajectoryVal(tv);
+      changed++;
+    }
+    debugPrint('TRAJECTORY STANDARDIZED V1: $changed');
+    return changed > 0;
+  }
 }
