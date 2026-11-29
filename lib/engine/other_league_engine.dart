@@ -268,15 +268,14 @@ class OtherLeagueEngine {
 
   /// リーグでの伸びやすさ（MLB＝1.2）。2A・1A・アジア・豪州などは伸びにくい（才能はあっても、環境で伸び切らない。日本に来ると化ける）
   static double growMult(String leagueId) => switch (leagueId) {
-        'MLB' => 1.2,
-        'AAA' => 0.85,
-        'MEX' => 0.6,
-        'AA' => 0.6,
+        'MLB' => 1.3,
+        'AAA' || 'MEX' => 0.85,
+        'AA' => 0.75,
+        'KBO' => 0.7,
+        'CPBL' || 'AUS' => 0.6,
         'A' => 0.55,
-        'KBO' => 0.55,
-        'CPBL' => 0.5,
-        'AUS' || 'ME' => 0.45,
-        _ => (leagues[leagueId]?.group == '日本独立') ? 0.7 : 0.6,
+        'ME' => 0.5,
+        _ => (leagues[leagueId]?.group == '日本独立') ? 0.75 : (leagues[leagueId]?.group == '米独立' ? 0.7 : 0.6),
       };
 
   /// 海外の選手の才能・向上心：MLB・3A はやや高め、2A・1A・アジア・豪州などは「素質はあるが、まだ伸び切っていない」選手が多い（若いほど高い）
