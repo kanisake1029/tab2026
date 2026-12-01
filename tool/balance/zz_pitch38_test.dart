@@ -12,7 +12,6 @@ import 'package:npb_pennant_app/engine/batting_splits.dart';
 import 'package:npb_pennant_app/engine/match_simulator.dart';
 import 'package:npb_pennant_app/engine/matchup_book.dart';
 import 'package:npb_pennant_app/engine/pitch_catalog.dart';
-import 'package:npb_pennant_app/engine/pitch_engine.dart';
 import 'package:npb_pennant_app/engine/spec_constants.dart';
 import 'package:npb_pennant_app/engine/swing_model.dart';
 import 'package:npb_pennant_app/models/player.dart';
@@ -42,6 +41,10 @@ void main() {
     Spec.sigEyBase = e('EYB') ?? Spec.sigEyBase;
     SwingModel.stuffK = e('STK') ?? SwingModel.stuffK;
     MatchSimulator.edgeOutZ = e('EOZ') ?? MatchSimulator.edgeOutZ;
+    MatchSimulator.nearChase = e('NC') ?? MatchSimulator.nearChase;
+    MatchSimulator.zoneSwingBase = e('ZS') ?? MatchSimulator.zoneSwingBase;
+    MatchSimulator.zoneAim = e('ZA') ?? MatchSimulator.zoneAim;
+    Spec.umpEdge = e('UE') ?? Spec.umpEdge;
     MatchSimulator.edgeTake = e('ET') ?? MatchSimulator.edgeTake;
     SwingModel.outVBat = e('OVB') ?? SwingModel.outVBat;
     SwingModel.typeFastId = e('TFI') ?? SwingModel.typeFastId;
@@ -63,6 +66,7 @@ void main() {
     final r = Random(int.parse(env['SEED'] ?? '5'));
     final ty = <String, C>{}, lv = <String, C>{}, loc = <String, C>{}, zone = <String, C>{};
     for (final t in npb) { for (final p in t.players) { p.seasonStats = PlayerStats(); } }
+    var inBall = 0, inStrike = 0, outStrike = 0, outBall = 0, walks = 0, ks = 0, hits = 0;
     for (var g = 0; g < n; g++) {
       final h = copy(npb[g % 12]), w = copy(npb[(g + 1 + (g ~/ 12) % 11) % 12]);
       final d = <String, (int, int, int)>{};
@@ -87,9 +91,7 @@ void main() {
       for (final x in s.pitchEvents) { last[x.paIndex] = x; }
       for (final x in s.pitchEvents) {
         final k = d['${!x.battingHome}|${x.pitcher}|${x.pitchName}'];
-        final hb = (x.batterPlayer?.height ?? 180) / 100.0;
-        final lo = Spec.zoneLow(hb), hi = Spec.zoneHigh(hb);
-        final zx = x.x * Zone.halfW / Spec.zoneHalfWidth, zz = (Zone.worldZ(x.z) - (lo + hi) / 2) / ((hi - lo) / 2 + Spec.ballR);
+        final zx = x.x, zz = x.z; // ±1＝画面の枠＝ゾーン
         final dist = max(zx.abs(), zz.abs());
         final cells = <C>[
           ty[x.pitchName] ??= C(),
@@ -112,10 +114,13 @@ void main() {
         }
       }
       sim.finishGame(s);
+      for (final p in [...h.players, ...w.players]) { if (!p.isPitcher) { walks += p.seasonStats.walks; ks += p.seasonStats.strikeouts; hits += p.seasonStats.hits; } }
+      for (final x in s.pitchEvents) { if (x.result == '見逃し') { x.inZone ? inStrike++ : outStrike++; } if (x.result == 'ボール') { x.inZone ? inBall++ : outBall++; } }
     }
     String row(C c) => '球${c.p} 振${(c.sw * 100 / c.p).round()}% 空${c.w.round()}% 打数${c.ab} 打率${c.avg} K${(c.so * 100 / max(1, c.ab)).round()}% 三振除く${(c.h / max(1, c.ab - c.so)).toStringAsFixed(3)} 本/前${c.hrc.toStringAsFixed(1)}% 初速${c.e.toStringAsFixed(0)}';
     print('■ コース');
     for (final m in [zone, loc]) { for (final k in m.keys.toList()..sort()) { print('${k.padRight(14)} ${row(m[k]!)}'); } }
+    print('審判：枠の中の見逃しでボール $inBall / ${inBall + inStrike}（${(inBall * 100 / max(1, inBall + inStrike)).toStringAsFixed(1)}%）  枠の外の見逃しでストライク $outStrike / ${outStrike + outBall}（${(outStrike * 100 / max(1, outStrike + outBall)).toStringAsFixed(1)}%）  四球/試合 ${(walks / n / 2).toStringAsFixed(2)} 三振/試合 ${(ks / n / 2).toStringAsFixed(2)} 安打/試合 ${(hits / n / 2).toStringAsFixed(2)}');
     final hz = zone['1ストライク']!.h, hb = zone['2ボール球']!.h, pz = zone['1ストライク']!.p, pb = zone['2ボール球']!.p;
     print('ボール球の安打の割合 ${(hb * 100 / (hz + hb)).toStringAsFixed(1)}%  ゾーン率 ${(pz * 100 / (pz + pb)).toStringAsFixed(1)}%  計 ${((hz + hb) / (zone['1ストライク']!.ab + zone['2ボール球']!.ab)).toStringAsFixed(3)}');
     if (mix) {

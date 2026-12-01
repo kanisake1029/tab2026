@@ -10,11 +10,11 @@ class Spec {
   static double batA = 101.0, batB = 0.164; // パワー60=111.0km/h を維持しつつ、パワー100=116.8km/h で長距離砲の50〜60本＆打率.350前後を再現
   static double attA = 1.8, attK = 2.4; // 弾道1=1.8° / 2=4.2° / 3=6.6° / 4=9.0°
   static double eyA = 0.0060, eyK = 0.0024; // 目標の上下オフセット
-  static double sigEyBase = 0.029, sigExBase = 0.038; // ミート70→.260 / 75→.275 / 80→.300 / 85→.330 / 90→.345 に合う芯ブレ基準
+  static double sigEyBase = 0.0285, sigExBase = 0.038; // ミート70→.260 / 75→.275 / 80→.300 / 85→.330 / 90→.345 に合う芯ブレ基準
   static double ctrlBase = 0.65; // 仕様書 1.8°
   static double thrBase = 2.4; // 仕様書 3.5°
   static double ofDepth = 1.0; // 外野の定位置の深さの倍率（仕様書 1.0）
-  static double umpEdge = 0.80; // 審判のゾーンの端（仕様書のゾーンの何割の所から確率で判定するか）
+  static double umpEdge = 0.97; // 審判のゾーンの端（ゾーンの何割の所で五分五分になるか。1＝画面の枠の線）
   static double stealBias = -0.20; // 盗塁の時間の勝負の調整（成功率 約70%）
 
   /// 分野ごとの切り替え（on と両方が true のときだけ仕様書の数値）
@@ -103,8 +103,13 @@ class Spec {
   static double quickMotion(int quick) => 1.05 - 0.0038 * quick;
 
   // ── 第0章 0.2 ストライクゾーン ──
-  static const zoneHalfWidth = 0.2525; // ボールの中心で（ボールがかすめればストライク）
-  static double zoneLow(double heightM) => 0.27 * heightM;
-  static double zoneHigh(double heightM) => 0.56 * heightM;
+  //  画面の枠・ルール・審判を1つの同じゾーンにそろえる（ボールの中心で判定。枠＝±1）
+  //  左右はホームベースの幅、上下は打者の身長（身長180cmで 0.47〜1.03m）
+  static const zoneHalfWidth = 0.22;
+  static double zoneMid(double heightM) => heightM * 0.75 / 1.80;
+  static double zoneHalf(double heightM) => heightM * 0.28 / 1.80;
+  /// 高さ（m）→ その打者のゾーン座標（±1＝ゾーンの端）と、その逆
+  static double zoneZ(double worldZ, double heightM) => (worldZ - zoneMid(heightM)) / zoneHalf(heightM);
+  static double worldZ(double zoneZ, double heightM) => zoneMid(heightM) + zoneZ * zoneHalf(heightM);
   static const ballR = 0.0365;
 }

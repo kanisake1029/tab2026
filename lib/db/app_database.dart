@@ -372,6 +372,9 @@ class AppDatabase extends _$AppDatabase {
         ..orderBy([(t) => OrderingTerm.asc(t.seq)]))
       .get();
 
+  /// 以前の記録：ゾーンの内外を、画面の枠（±1）と同じ基準で付け直す
+  Future<void> refreshPitchZones() => customStatement('UPDATE pitch_rows SET in_zone = (abs(x) <= 1 AND abs(z) <= 1)');
+
   /// 終わったシーズンを要約だけにする：試合の実況テキストを外す（スコア・ボックススコアは残す）。
   ///  1球ごとの記録は keepPitchSeasons シーズンぶん（終わったシーズンを含む）残し、それより古いものを消す
   Future<void> compactSeason(int season, {int keepPitchSeasons = 2}) => transaction(() async {

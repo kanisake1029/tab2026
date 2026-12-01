@@ -59,7 +59,7 @@ class MatchSimulator {
   static double perceiveZ = 0.015, perceiveX = -0.003;
   /// ボール球に手を出す基本の確率（小さいほど四球が増える）
   /// 投手がゾーンを狙う割合のずらし（全体）
-  static double zoneAim = -0.04; // バランス検証で合わせた値（ゾーン内 約50%）
+  static double zoneAim = -0.05; // バランス検証で合わせた値（ゾーン内 約50%）
   /// 制球60を超えた1ごとに、ストライクを取りにいく割合を増やす分
   static double ctrlZoneK = 0.0025;
   /// 打者が直球系を待つ確率 = readFastBase + readFastMul × 直球系の割合
@@ -81,11 +81,13 @@ class MatchSimulator {
   /// ゾーン内の球を振る基本の確率
   /// ボール球を振ったときの当てにくさ（ゾーンの外へ1つ分で、芯ずれに足す割合）
   static double edgeOutK = 2.0, edgeOutZ = 3.5; // 左右・上下
-  /// ゾーンの端（0.85〜1.0。審判がストライクと言わないことも多い球）では、振る割合がここまで下がる
+  /// ゾーンの端（0.8〜1.0。見極めにくい球）では、振る割合がここまで下がる
   static double edgeTake = 0.18;
+  /// ゾーンをわずかに外れた球（1.0〜1.15）を振る割合の倍率
+  static double nearChase = 1.6;
   /// 落ちる球が低めに外れたとき、手が出る割合の上乗せ
   static double dropChase = 0.18;
-  static double zoneSwingBase = 0.71;
+  static double zoneSwingBase = 0.73;
   static double chaseBase = 0.11;
   static int pitchPowerRef = 74;
   /// 追い込まれてからのカット（ファウルで逃げる）の基本確率
@@ -1220,6 +1222,8 @@ class MatchSimulator {
         // 小雨の中はボールが滑り、制球の誤差が 15% 大きい
         final double wetCtrl = s.weather.wetPlay ? 1.15 : 1.0;
         double controlSigma = (0.12 + (100 - pControl) * 0.0065) * wetCtrl;
+        final double hb = batter.height / 100.0; // 狙い（ゾーン座標）を、その打者のゾーンの高さに直す
+        if (Spec.zon) targetZ = Zone.zoneZ(Spec.worldZ(targetZ, hb));
         double actualX, actualZ;
         PitchKind? pk;
         PitchShot? shot;
@@ -1245,13 +1249,11 @@ class MatchSimulator {
         }
 
         bool isStrike = (actualX >= -1.0 && actualX <= 1.0 && actualZ >= -1.0 && actualZ <= 1.0);
-        // 仕様書 0.2：ゾーンの高さは打者の身長から（膝の下 0.27H 〜 0.56H）、幅はボールがかすめる ±0.2525m。zx・zz はその打者のゾーンでの座標
+        // ゾーンの高さは打者の身長から。zx・zz はその打者のゾーンでの座標（画面・記録・判定・コースの得意苦手は、すべてこの座標）
         double zx = actualX, zz = actualZ;
         if (Spec.zon) {
-          final hb = batter.height / 100.0;
-          final lo = Spec.zoneLow(hb), hi = Spec.zoneHigh(hb);
           zx = actualX * Zone.halfW / Spec.zoneHalfWidth;
-          zz = (Zone.worldZ(actualZ) - (lo + hi) / 2) / ((hi - lo) / 2 + Spec.ballR);
+          zz = Spec.zoneZ(Zone.worldZ(actualZ), hb);
           isStrike = zx.abs() <= 1 && zz.abs() <= 1;
         }
 
@@ -1267,15 +1269,15 @@ class MatchSimulator {
         }
 
         String courseY = "真ん中";
-        if (actualZ < -0.33) courseY = "低め";
-        else if (actualZ > 0.33) courseY = "高め";
+        if (zz < -0.33) courseY = "低め";
+        else if (zz > 0.33) courseY = "高め";
 
         String courseStr = (courseX == "真ん中" && courseY == "真ん中") ? "ど真ん中" : "${courseX}${courseY}";
-        bool isBorder = (actualX.abs() > 0.8 && actualX.abs() < 1.1) || (actualZ.abs() > 0.8 && actualZ.abs() < 1.1);
+        bool isBorder = (actualX.abs() > 0.8 && actualX.abs() < 1.1) || (zz.abs() > 0.8 && zz.abs() < 1.1);
         String courseExtra = isBorder ? '（コースいっぱい）' : '';
 
         String pitchLog = '$pitchCount球目 ${currentSpeed.toInt()}km/h $pName $courseStr$courseExtra${call.note}　';
-        final ev = PitchEvent(paIndex: paIndex, pitchNo: pitchCount, battingHome: !state.isTop, batter: batter.registeredName, batterHand: batter.bats, pitcher: pitcher.registeredName, pitchName: pName, speed: currentSpeed, x: actualX, z: actualZ, inZone: isStrike, balls: state.balls, strikes: state.strikes);
+        final ev = PitchEvent(paIndex: paIndex, pitchNo: pitchCount, battingHome: !state.isTop, batter: batter.registeredName, batterHand: batter.bats, pitcher: pitcher.registeredName, pitchName: pName, speed: currentSpeed, x: zx, z: zz, inZone: isStrike, balls: state.balls, strikes: state.strikes);
         ev.breakDX = bdx;
         ev.breakDY = bdy;
         ev.phys = pk;
@@ -1330,17 +1332,18 @@ class MatchSimulator {
         String runnerState = runners.isEmpty ? 'ランナー無し' : runners.join(',');
 
         double zoneDist = max(zx.abs(), zz.abs()); // 1.0=ゾーン端
+        final double dx = zx.abs() * 0.871, dz = zz.abs() * 0.94, hardDist = max(dx, dz); // 打ちにくさの計算に使う端からの距離
 
         // スイング判断：選球眼(eye)が高いほどボール球に手を出さず、ゾーン内を振る
         double eyeAdj = (bEye - 60) / 100.0;
         double baseSwingProb;
         if (isStrike) {
-          baseSwingProb = zoneSwingBase + eyeAdj * 0.15 - edgeTake * ((zoneDist - 0.85) / 0.15).clamp(0.0, 1.0);
+          baseSwingProb = zoneSwingBase + eyeAdj * 0.15 - edgeTake * ((zoneDist - 0.8) / 0.2).clamp(0.0, 1.0);
           if (state.strikes == 0) baseSwingProb -= state.balls == 0 ? firstPitchTake : 0.20; // 初球は見ていくことが多い
           if (state.strikes == 2) baseSwingProb += 0.22;
           if (state.balls == 3 && state.strikes < 2) baseSwingProb -= 0.30;
         } else {
-          baseSwingProb = chaseBase * (zoneDist < 1.3 ? 1.3 : (zoneDist < 1.7 ? 0.85 : 0.45));
+          baseSwingProb = chaseBase * (zoneDist < 1.15 ? nearChase : (zoneDist < 1.4 ? 1.3 : (zoneDist < 1.9 ? 0.85 : 0.45)));
           baseSwingProb -= eyeAdj * 0.25;
           if (state.strikes == 2) baseSwingProb += 0.15;
           if (state.balls == 3 && state.strikes < 2) baseSwingProb -= 0.22;
@@ -1359,7 +1362,7 @@ class MatchSimulator {
         if (pitT == PitchTactic.groundOut) { launchBias -= 0.2; }
         if (pitT == PitchTactic.doublePlay) { launchBias -= 0.3; }
         if (batT == BatTactic.lowBall || batT == BatTactic.highBall) {
-          final bool match = batT == BatTactic.lowBall ? actualZ < -0.2 : actualZ > 0.2;
+          final bool match = batT == BatTactic.lowBall ? zz < -0.2 : zz > 0.2;
           baseSwingProb += match ? 0.12 : -0.08;
           bMeet = (bMeet + (match ? 10 : -8)).clamp(1, 100);
         }
@@ -1386,7 +1389,7 @@ class MatchSimulator {
 
         // ---- バント：ボール球は見送り、それ以外はバットに当てにいく ----
         if (bunting && cmd != PitchCommand.take) {
-          if (!isStrike && zoneDist > 1.15) {
+          if (!isStrike && hardDist > 1.15) {
             swung = false; // バットを引く
           } else {
             // バントのファウル：高め・変化の大きい球ほど上下の芯がずれてファウルになりやすい（感度 BuntBall.eySens）
@@ -1562,8 +1565,8 @@ class MatchSimulator {
           final double fastSeen = (fastKmh + Velo.slotBonus(pitcher.armSlot)) * rv;
           final double rb = ((!levelCenter && pClutchBonus == 0) || pBreakAmt <= 0) ? 1.0 : pE(pBreakAmt) / pBreakAmt;
           // 得意・苦手（コース9マス×球種×球速帯）：ミート・パワーが最大で数％変わる。同じマスを続けられると、苦手でも目が付いてくる
-          var apt = BattingSplits.aptitude(batter, actualX, actualZ, effHand, pName, currentSpeed);
-          if (apt < 0 && prevPaCell == BattingSplits.cell(actualX, actualZ, effHand)) apt *= 0.45;
+          var apt = BattingSplits.aptitude(batter, zx, zz, effHand, pName, currentSpeed);
+          if (apt < 0 && prevPaCell == BattingSplits.cell(zx, zz, effHand)) apt *= 0.45;
           sw = SwingModel.swing(
             BatterSkill(meet: (bMeet * (1 + apt * BattingSplits.aptMeet)).round().clamp(1, 100), power: (bPower * (1 + apt * BattingSplits.aptPower)).round().clamp(1, 100), eye: bEye, trajectory: bTrajectory, trajectoryCont: (1.0 + (batter.trajectoryVal - 13) / 25.0).clamp(0.6, 4.5), pull: (pullTendency(batter) / 12).clamp(0.0, 1.0), lefty: effHand == 'L', bat: batter.bat),
             _swingRead(pitcher, batT, state.balls, state.strikes),
@@ -1584,8 +1587,8 @@ class MatchSimulator {
             betaBias: batT == BatTactic.pullRight ? 12.0 : (batT == BatTactic.oppositeField ? (effHand == 'L' ? -10.0 : 10.0) : (batT == BatTactic.pullHit ? (effHand == 'L' ? 6.0 : -6.0) : 0.0)),
             speedMul: batT == BatTactic.powerSwing ? 1.03 : (batT == BatTactic.contactSwing ? 0.96 : 1.0),
             twoStrikes: state.strikes == 2,
-            edge: hanging ? -0.35 : (zoneDist < 0.35 ? -0.25 * (1.0 - zoneDist / 0.35) : (zoneDist <= 0.65 ? 0.0 : ((zoneDist - 0.65) * 1.15).clamp(0.0, 0.85) + max(max(0.0, zx.abs() - 1.0).clamp(0.0, 0.8) * edgeOutK, max(0.0, zz.abs() - 0.9).clamp(0.0, 0.8) * edgeOutZ))), // ボール球は届きにくく、空振りが増える： 真ん中は打たれやすくコーナーは打たれにくい
-            reach: ((zz.abs() - 0.9) / 0.7).clamp(0.0, 1.0),
+            edge: hanging ? -0.35 : (hardDist < 0.35 ? -0.25 * (1.0 - hardDist / 0.35) : (hardDist <= 0.65 ? 0.0 : ((hardDist - 0.65) * 1.15).clamp(0.0, 0.85) + max(max(0.0, dx - 1.0).clamp(0.0, 0.8) * edgeOutK, max(0.0, dz - 0.9).clamp(0.0, 0.8) * edgeOutZ))), // ボール球は届きにくく、空振りが増える： 真ん中は打たれやすくコーナーは打たれにくい
+            reach: ((dz - 0.9) / 0.7).clamp(0.0, 1.0),
           );
         }
 
@@ -1604,7 +1607,7 @@ class MatchSimulator {
         double R = sqrt(diffX * diffX + diffZ * diffZ);
 
         prevSpeedKmh = currentSpeed;
-        prevPaCell = BattingSplits.cell(actualX, actualZ, effHand);
+        prevPaCell = BattingSplits.cell(zx, zz, effHand);
 
         if ((sw != null ? sw.whiff : R > 0.069) || pitchOut) {
            _inc('whiffs');

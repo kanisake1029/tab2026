@@ -20,6 +20,7 @@ extension SaveOps on AppState {
       if (teamJsons.isNotEmpty) {
         teams = teamJsons.map((s) => Team.fromJson(jsonDecode(s) as Map<String, dynamic>, Player.fromJson)).toList();
         _applyKv(kv);
+        if (kv['zoneV1'] != '1') await db.refreshPitchZones(); // 以前のセーブ：ゾーンの内外を、画面の枠と同じ基準で付け直す
         if (kv['bodyV2'] != '1') _raiseBody(teams); // 以前のセーブ：体力・回復力・怪我しにくさの基準が変わった
         if (kv['pitchV2'] != '1') _regenPitches(teams); // 以前のセーブ：持ち球を球種カタログで作り直す
         if (kv['traitV3'] != '1') _raiseClutch(teams); // 以前のセーブ：クイック・チャンス・ピンチの平均を60に
@@ -647,6 +648,7 @@ extension SaveOps on AppState {
       'careerV3': _careerV2 ? '1' : '0',
       'handV1': '1',
       'compactV1': '1',
+      'zoneV1': '1',
       'firstsV1': '1',
       if (_freshInitial) ...const {
         'proYearFixV1': '1',

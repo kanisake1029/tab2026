@@ -17,12 +17,13 @@
 
 ## S25 への入れ方（セーブを消さない）
 実機は Galaxy S25（adb の ID `RFCY41FEAKJ`）。dev（本番セーブ）と dbg を入れている。
-1. `flutter build apk --release --split-per-abi --flavor dev`（dbg も同様）
-2. `adb -s RFCY41FEAKJ install -r build/app/outputs/flutter-apk/app-arm64-v8a-dev-release.apk`
+1. `flutter build apk --release --target-platform android-arm64 --flavor dev`（dbg も同様）
+2. `adb -s RFCY41FEAKJ install -r build/app/outputs/flutter-apk/app-dev-release.apk`
+- **`--split-per-abi` は付けない**：分割すると versionCode が 2005 のように大きくなり、次から普通の版（versionCode 5）を上書きで入れられなくなる（ダウングレード扱い）。2026-11 から実機の dev は分割なしの versionCode 5。
 - **`flutter install` は使わない**（入れる前にアンインストールされて、セーブが消える）。
 - **`pub` を S25 に入れない**（dev と同じアプリID。開発者版の表示などが上書きされる）。
 - **dev の本番セーブで試合を進めない**。試すときは dbg か、PC 上のコピーで。
-- 入れる前に、実機のセーブを取り出しておく（debug 版を入れて `adb exec-out run-as com.example.npb_pennant_app cat app_flutter/npb_pennant.sqlite`）。`backup/` に置く（Git には上げない）。
+- 入れる前に、実機のセーブを取り出しておく（debug 版を同じく `--target-platform android-arm64` で作って入れ、起動せずに `adb exec-out run-as com.example.npb_pennant_app cat app_flutter/npb_pennant.sqlite`）。`backup/` に置く（Git には上げない）。
 - 署名：dev・dbg はデバッグ鍵のまま（鍵を変えると、入っているアプリに上書きできずセーブが消える）。pub だけ `android/key.properties` があればその鍵で署名する（未作成。作る前に、すでに配った APK の利用者が上書き更新できなくなることを確認する）。
 
 ## セーブデータ（sqlite / drift）
@@ -39,6 +40,10 @@
 - 試合の集計（`MatchSimulator.debugStats`）は、普段は止めている。使うときは `MatchSimulator.startStats()`（終わったら `collectStats = false`）。
 - バランスの考え方（`docs/batter_response_spec.md` §8〜9）：打者（ミート・パワー・選球眼）と投手（球速・球威・制球など）は、同じ数字どうしで対戦すれば、30 でも 60 でも 90 でもリーグ平均（打率 .250 前後）になる（`MatchSimulator.levelCenter`）。能力の差は、打者が上回るとき 1あたり約 +.005、投手が上回るとき約 −.003。**守備と走塁は合わせない**（野手の処理の速さと走者の速さの勝負）。結果に合わせて相手の能力を直接いじる調整はしない。
 - 守備・走塁の「この動作に何秒」は `lib/engine/fielding_times.dart` の表（能力 30・60・90 の値を決めて直線でつなぐ）。値を変えたら BABIP・失策・盗塁を検証で確かめる。
+
+- 球種・球速・コースの偏りは、全体の打率だけでは分からない。打撃を変えたら `tool/balance/zz_type_test.dart`（球種・球速）、`zz_pitch38_test.dart`（38球種・ゾーンの内外・審判）、`zz_era_test.dart`（総合力ごとの防御率。A80 で 1.8〜2.0、S90 は 0点台でよい）を見る。`test/pitch_type_balance_test.dart` は偏りの自動テスト。
+- ストライクゾーンは1つ：画面の枠（±1）＝ルール＝審判の基準。`PitchEvent.x/z` と 1球の記録は、その打者の身長で決まるゾーンの座標（`Spec.zoneZ`）。物理の位置（m）が要るときは `actualX/actualZ` か `shot` を使う。
+- 記録の内訳だけを直すツール：`tool/fix_splits_test.dart`（球種・球速・コースの割り振り）、`tool/fix_zone_test.dart`（ゾーンの付け直し）。セーブのコピーに対して動かす。
 
 ## ファイル構成のメモ
 - `lib/engine/match_simulator.dart`：1試合の計算。`_paSteps`（1打席ごとの流れ）が約2000行の1つの関数で、分けていない。

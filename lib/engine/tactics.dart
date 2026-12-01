@@ -79,10 +79,10 @@ class Framing {
   static bool calledStrike(double x, double z, Player? catcher, m.Random rnd) {
     final d = m.max(x.abs(), z.abs()) - shift(catcher);
     final umpEdge = Spec.zon ? Spec.umpEdge : Framing.umpEdge;
-    // 審判のゾーンはルールの端よりわずかに内側（NPB の四球率 約8% に合わせた値）。端の前後 ±0.12 は確率
-    if (d < umpEdge - 0.12) return true;
-    if (d > umpEdge + 0.12) return false;
-    return rnd.nextDouble() < (umpEdge + 0.12 - d) / 0.24;
+    // 端の前後 ±0.10 は確率（枠の線の上の球は五分五分くらい）
+    if (d < umpEdge - 0.10) return true;
+    if (d > umpEdge + 0.10) return false;
+    return rnd.nextDouble() < (umpEdge + 0.10 - d) / 0.20;
   }
 }
 
