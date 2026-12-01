@@ -81,6 +81,26 @@ class PitchCatalog {
     }
     return name;
   }
+  /// 直球との見分けにくさ（打者の見誤りの倍率）
+  static double forkDisguise = 1.3, curveDisguise = 0.85;
+  static double disguise(String name) => (disguiseOf[name] ?? 1.0) * switch (groupOf(name)) { _f => forkDisguise, _c => curveDisguise, _ => 1.0 };
+  /// 球種ごとの見分けにくさ（系統の倍率に掛ける）：直球と同じ腕の振りで球速差だけの球は大きく、速くて沈む球は控えめ
+  static const disguiseOf = <String, double>{
+    'チェンジオブペース': 1.5, 'チェンジアップ': 1.2, 'サークルチェンジ': 1.1, 'スローシンカー': 1.15, 'スロースライダー': 1.15,
+    'スポンカー': 0.7, 'スプリット': 0.85, 'ハードシンカー': 0.9, 'スラッター': 0.85, '縦スライダー': 0.9, 'ジャイロフォーク': 0.95,
+  };
+
+  /// 打ちにくさの上乗せ（芯ずれの倍率）：揺れる球・山なりの球・球速差だけの球
+  static const oddOf = <String, double>{'ナックル': 1.4, 'イーファスピッチ': 1.4, 'チェンジオブペース': 1.2, '超スローカーブ': 1.1};
+  static double odd(String name) => oddOf[name] ?? 1.0;
+
+  /// その球種としての速さ：その投手の直球との差が、球種のふつうの差なら 0、速い方の端で +1、遅い方の端で −1（±1.5 まで）。直球は 0
+  static double typeFast(String name, int speed, int fastSpeed) {
+    final s = _byName[name];
+    if (s == null || s.dLo == s.dHi) return 0;
+    return ((speed - fastSpeed - (s.dLo + s.dHi) / 2) / max(3.0, (s.dHi - s.dLo) / 2)).clamp(-1.5, 1.5);
+  }
+
   static String groupOf(String name) => _byName[name]?.group ?? '';
 
   /// 直球のように扱う球（配球・狙い球の判定用）。表に無い球種は変化量で判断する

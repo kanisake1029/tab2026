@@ -52,14 +52,16 @@ class Velo {
 
   // ── 試合：速い球ほど打ちにくい ──
   /// タイミングのばらつきの倍率の中心（この体感球速で1倍）
-  static double pivot = 157;
+  static double pivot = 148.5;
   /// 何km で e 倍になるか
-  static double scaleKm = 17;
+  static double scaleKm = 14;
 
   /// 対応力1あたり、何km で e 倍になるかの伸び（対応力が高いほど速い球でも崩れにくい）
   static double adaptK = 0.02;
   /// 基準より速い球の効き：1 + 差 × fastLinK（0 なら指数関数のまま）
   static double fastLinK = 0.0;
+  /// 遅い球を打つときの「速さ」に、その投手の直球の速さが混ざる割合（速球のあとの遅い球）
+  static double fastMix = 0.4;
 
   /// 打者の対応力（動体視力・反応）：ミート5割・選球眼3割・パワー（スイングの速さ＝引きつけて打てる）2割
   static double adapt(int meet, int eye, int power) => meet * 0.5 + eye * 0.3 + power * 0.2;

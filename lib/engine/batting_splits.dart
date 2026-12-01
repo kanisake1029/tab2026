@@ -15,31 +15,95 @@ class BattingSplits {
   static const speedNames = ['〜129', '130〜139', '140〜144', '145〜149', '150〜154', '155〜'];
   static const zoneCells = {7, 8, 9, 12, 13, 14, 17, 18, 19};
 
-  /// 打者ごとのコースの得手不得手（hPref: +1=内角得意/-1=外角得意, vPref: +1=高め得意/-1=低め得意）
-  static (int, int) coursePref(Player b) {
-    final r = Random(b.id.hashCode ^ 0x4b7);
-    const vals = [-1, 0, 1];
-    final h = vals[r.nextInt(3)];
-    final v = vals[r.nextInt(3)];
-    return (h, v);
+  // ── 得意・苦手：ストライクゾーン9マス × 球種6 × 球速帯6 ──
+  //  打者ごとに（IDから決まり、ずっと変わらない）得意と苦手が必ず両方あり、投球の割合で重みを付けた平均は 0。
+  //  効きは「ミート・パワーの何％か」で、いちばん強いところでも aptMeet・aptPower まで（能力の高い打者は苦手でも強い）
+  static double aptMeet = 0.09, aptPower = 0.07;
+  static const _cellW = [.09, .08, .12, .10, .11, .14, .10, .10, .16]; // 投球の割合の目安（内→外を上の段から）
+  static const _typeW = [.38, .12, .20, .10, .10, .10];
+  static const _speedW = [.12, .22, .16, .20, .17, .13];
+  static const cellNames = ['内角高め', '真ん中高め', '外角高め', '内角', '真ん中', '外角', '内角低め', '真ん中低め', '外角低め'];
+  static final Map<String, BatterApt> _aptCache = {};
+
+  static int _stableHash(String s) {
+    var h = 0x811c9dc5;
+    for (final c in s.codeUnits) {
+      h = ((h ^ c) * 31) & 0x3fffffff; // スマホでも Web でも同じ値になる
+    }
+    return h;
   }
 
-  /// コース相性（-1.1=重なり苦手 〜 +1.1=重なり得意）。zoneX: 投手から見て右が+、bats: 'L'/'R'
-  ///  インコースと高めが得意ならアウトコースと低めが苦手になり、領域が重なる角は得意性・不得意性が増す
-  static double courseAffinity(Player b, double zoneX, double zoneZ, String bats) {
-    final (h, v) = coursePref(b);
-    if (h == 0 && v == 0) return 0.0;
-    final inside = bats == 'L' ? zoneX : -zoneX;
-    return ((inside.clamp(-1.0, 1.0) * h + zoneZ.clamp(-1.0, 1.0) * v) * 0.55).clamp(-1.1, 1.1);
+  static BatterApt aptOf(Player b) {
+    final c = _aptCache[b.id];
+    if (c != null) return c;
+    if (_aptCache.length > 4000) _aptCache.clear();
+    return _aptCache[b.id] = _makeApt(b.id);
   }
 
-  /// コース傾向の短い表示（例: '得意: 内角・高め / 苦手: 外角・低め'、標準なら null）
-  static String? courseSummary(Player b) {
-    final (h, v) = coursePref(b);
-    if (h == 0 && v == 0) return null;
-    final good = [if (h > 0) '内角' else if (h < 0) '外角', if (v > 0) '高め' else if (v < 0) '低め'].join('・');
-    final bad = [if (h > 0) '外角' else if (h < 0) '内角', if (v > 0) '低め' else if (v < 0) '高め'].join('・');
-    return '得意:$good / 苦手:$bad';
+  static BatterApt _makeApt(String id) {
+    final r = Random(_stableHash(id) ^ 0x4b7);
+    double g() => (sqrt(-2 * log(1 - r.nextDouble())) * cos(2 * pi * r.nextDouble())).clamp(-2.0, 2.0);
+    double mean(List<double> v, List<double> w) {
+      var a = 0.0, t = 0.0;
+      for (var i = 0; i < v.length; i++) {
+        a += v[i] * w[i];
+        t += w[i];
+      }
+      return a / t;
+    }
+
+    List<double> zero(List<double> v, List<double> w) {
+      final m = mean(v, w);
+      return [for (final x in v) x - m];
+    }
+
+    // コース：内外・高低の傾向 ＋ マスごとのむら
+    final h = g() * 0.30, v = g() * 0.30;
+    final cells = zero([for (var i = 0; i < 9; i++) h * (1 - i % 3) + v * (1 - i ~/ 3) + g() * 0.20], _cellW);
+    // 球種・球速帯（速い球に強い／弱いの傾き ＋ むら）
+    final types = zero([for (var i = 0; i < 6; i++) g() * 0.28], _typeW);
+    final slope = g() * 0.13;
+    final speeds = zero([for (var i = 0; i < 6; i++) slope * (i - 2.5) + g() * 0.12], _speedW);
+    // 組み合わせ（「内角のストレート」「外角低めの遅い球」など）：行・列それぞれの平均を 0 にする
+    List<List<double>> cross(List<double> w) {
+      final m = [for (var i = 0; i < 9; i++) zero([for (var k = 0; k < 6; k++) g() * 0.20], w)];
+      for (var k = 0; k < 6; k++) {
+        final cm = mean([for (var i = 0; i < 9; i++) m[i][k]], _cellW);
+        for (var i = 0; i < 9; i++) {
+          m[i][k] -= cm;
+        }
+      }
+      return m;
+    }
+
+    return BatterApt(cells, types, speeds, cross(_typeW), cross(_speedW));
+  }
+
+  /// ストライクゾーンの9マス（0＝内角高め … 8＝外角低め）。ボール球はいちばん近いマス
+  static int cell9(double x, double z, String bats) {
+    final u = x * (bats == 'L' ? -1 : 1);
+    return (z > 1 / 3 ? 0 : (z >= -1 / 3 ? 1 : 2)) * 3 + (u > 1 / 3 ? 0 : (u >= -1 / 3 ? 1 : 2));
+  }
+
+  /// この打者が、このコース・球種・球速をどれだけ得意か（−1〜+1）。bats は 'L'／'R'（この打席の向き）
+  static double aptitude(Player b, double x, double z, String bats, String pitchName, double speed) {
+    final t = type(pitchName);
+    return aptOf(b).at(cell9(x, z, bats), t == null ? null : typeNames.indexOf(t), speedBand(speed));
+  }
+
+  /// 傾向の短い表示（例: '得意: 内角高め・ストレート・150〜154km / 苦手: …'）
+  static String aptSummary(Player b) {
+    final a = aptOf(b);
+    int best(List<double> v, int sign) {
+      var k = 0;
+      for (var i = 1; i < v.length; i++) {
+        if (v[i] * sign > v[k] * sign) k = i;
+      }
+      return k;
+    }
+
+    String side(int s) => '${cellNames[best(a.cells, s)]}・${typeNames[best(a.types, s)]}・${speedNames[best(a.speeds, s)]}km';
+    return '得意: ${side(1)} / 苦手: ${side(-1)}';
   }
 
   /// コースのマス（1〜25）。x は投球のゾーン座標（±1 がゾーン端）。右打者は +x が内角（シミュレーターと同じ向き）
@@ -90,4 +154,15 @@ class BattingSplits {
     final avg = (v[1] / v[0]).toStringAsFixed(3).replaceFirst(RegExp(r'^0'), '');
     return '$avg(${v[0]}-${v[1]})${sep}HR ${v[2]}${k ? ' K ${v[3]}' : ''}';
   }
+}
+
+/// 打者1人の得意・苦手（BattingSplits.aptOf）。cells[マス]・types[球種]・speeds[球速帯] と、マスとの組み合わせ
+class BatterApt {
+  final List<double> cells, types, speeds;
+  final List<List<double>> cellType, cellSpeed;
+  const BatterApt(this.cells, this.types, this.speeds, this.cellType, this.cellSpeed);
+
+  /// 球種・球速帯を指定しない（null）ときは、その分を含めない
+  double at(int cell, int? type, int? speed) =>
+      (cells[cell] + (type == null ? 0 : types[type] + cellType[cell][type]) + (speed == null ? 0 : speeds[speed] + cellSpeed[cell][speed])).clamp(-1.0, 1.0);
 }

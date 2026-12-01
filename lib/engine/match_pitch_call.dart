@@ -29,8 +29,10 @@ extension MatchPitchCall on MatchSimulator {
         slowB += x.breakLevel * w;
       }
     }
-    var pf = slowW == 0 ? 1.0 : MatchSimulator.readFastBase + MatchSimulator.readFastMul * fastW / (fastW + slowW);
-    pf += (balls - strikes) * 0.06; // 打者有利のカウントは直球を待つ
+    // カウントごとの狙い球：捕手（_callPitch）と同じように、直球が増える・減るカウントを読む
+    final ahead = strikes == 2 && balls < 3, behind = balls >= 2 && balls > strikes;
+    final cf = fastW * (ahead ? 0.75 : (behind ? 1.7 : 1.0)), cs = slowW * (ahead ? 1.6 : (behind ? 0.6 : 1.0));
+    var pf = slowW == 0 ? 1.0 : MatchSimulator.readFastBase + MatchSimulator.readFastMul * cf / (cf + cs);
     if (batT == BatTactic.fastballFocus) pf = 0.85;
     if (batT == BatTactic.breakingFocus) pf = 0.25;
     final vs = slowW == 0 ? fastV - 15 : slowV / slowW;
@@ -60,6 +62,17 @@ extension MatchPitchCall on MatchSimulator {
     s.cpuField = f;
     s.cpuFieldPa = s.paCount;
     return f;
+  }
+
+  /// この投手の球の平均の速さ（追い込まれた打者が備える速さ）
+  double _mixKmh(Player pitcher) {
+    var w = 0.0, v = 0.0;
+    for (final x in pitcher.pitches) {
+      final r = max(1, x.ratio);
+      w += r;
+      v += x.speed * r;
+    }
+    return w == 0 ? pitcher.velocity.toDouble() : v / w;
   }
 
   /// 配球（捕手のサイン）：球種と狙い所を決める。

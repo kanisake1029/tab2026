@@ -7,10 +7,10 @@ class Spec {
   static bool on = true;
 
   // ── 係数（式の形は仕様書。大きさは NPB に合わせ直した値。仕様書の原値はコメント）──
-  static double batA = 102.3, batB = 0.145; // パワー60=111.0km/h を維持しつつ、パワー100=116.8km/h で長距離砲の50〜60本＆打率.350前後を再現
+  static double batA = 101.0, batB = 0.164; // パワー60=111.0km/h を維持しつつ、パワー100=116.8km/h で長距離砲の50〜60本＆打率.350前後を再現
   static double attA = 1.8, attK = 2.4; // 弾道1=1.8° / 2=4.2° / 3=6.6° / 4=9.0°
   static double eyA = 0.0060, eyK = 0.0024; // 目標の上下オフセット
-  static double sigEyBase = 0.032, sigExBase = 0.042; // ミート70→.260 / 75→.275 / 80→.300 / 85→.330 / 90→.345 に合う芯ブレ基準
+  static double sigEyBase = 0.029, sigExBase = 0.038; // ミート70→.260 / 75→.275 / 80→.300 / 85→.330 / 90→.345 に合う芯ブレ基準
   static double ctrlBase = 0.65; // 仕様書 1.8°
   static double thrBase = 2.4; // 仕様書 3.5°
   static double ofDepth = 1.0; // 外野の定位置の深さの倍率（仕様書 1.0）

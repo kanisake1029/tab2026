@@ -1,6 +1,7 @@
 import 'dart:math';
 import '../engine/abroad_stats.dart';
 import '../engine/growth_curve.dart';
+import 'batter_apt_dialog.dart';
 import 'player_avatar.dart';
 import '../engine/scout_comment.dart';
 import '../engine/body_model.dart';
@@ -527,11 +528,13 @@ class _ScoutReportState extends State<ScoutReport> {
         _abilityLine('パワー', p.power),
         _abilityLine('選球眼', p.eye),
         _abilityLine('チャンス', p.clutch),
-        if (BattingSplits.courseSummary(p) != null)
-          Padding(
+        InkWell(
+          onTap: () => showBatterApt(context, p),
+          child: Padding(
             padding: const EdgeInsets.only(top: 3),
-            child: Text('コース　${BattingSplits.courseSummary(p)}', style: const TextStyle(fontSize: 10.5, color: _sub)),
+            child: Text('${BattingSplits.aptSummary(p).replaceFirst(' / ', '\n')}　▸詳しく', style: const TextStyle(fontSize: 10.5, color: _sub)),
           ),
+        ),
       ];
 
   List<Widget> _pitchingLines() => [

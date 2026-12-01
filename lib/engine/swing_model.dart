@@ -48,7 +48,19 @@ class IncomingPitch {
   final bool guessSame;
   /// 直前の球の速さ（打席の初球は 0）：緩急（§2）
   final double prevKmh;
-  const IncomingPitch({this.guessKmh = 0, this.guessALate = V3.zero, this.guessSame = false, this.prevKmh = 0, this.perceivedKmh = 0, this.stuff = 70, this.brk = 0.35, this.hanging = false, required this.speedKmh, required this.time, required this.vel, required this.omega, required this.aLate, required this.zoneX, required this.zoneZ, required this.fastLike, required this.sharp});
+  /// この打席で同じ球種を見た回数（打席内の慣れ）
+  final int seenInPa;
+  /// その球種としての速さ（その球種のふつうの速さ＝0、速い方の端＝+1）
+  final double typeFast;
+  /// 打ちにくさの上乗せ（無回転で揺れる・山なりで待ちきれない球）。芯ずれの倍率
+  final double odd;
+  /// 重さ
+  final int heavy;
+  /// この投手の球の平均の速さ（追い込まれた打者が備える速さ。0 なら考えない）
+  final double mixKmh;
+  /// 直球との見分けにくさ（フォークは直球と同じ軌道から落ちる＝大、カーブは一度浮くので見分けやすい＝小）
+  final double disguise;
+  const IncomingPitch({this.seenInPa = 0, this.typeFast = 0, this.odd = 1, this.heavy = 60, this.mixKmh = 0, this.disguise = 1, this.guessKmh = 0, this.guessALate = V3.zero, this.guessSame = false, this.prevKmh = 0, this.perceivedKmh = 0, this.stuff = 70, this.brk = 0.35, this.hanging = false, required this.speedKmh, required this.time, required this.vel, required this.omega, required this.aLate, required this.zoneX, required this.zoneZ, required this.fastLike, required this.sharp});
   double get vaa => m.atan2(vel.z, -vel.y) * 180 / m.pi; // 垂直進入角（下向きが −）
 }
 
@@ -74,33 +86,68 @@ class SwingModel {
   static double contactScale = 0.85; // 当たる高さのばらつき（芯の上下 → ゴロ・ポップ・空振り）
   static double aimBase = 0.0085; // 狙う高さ（ボールの中心より少し下）
   static double misScale = 0.82;
-  static double veloContact = 0.3; // 速い球ほど芯を外す（タイミングの倍率の何乗）
+  static double veloContact = 1.0; // 速い球ほど芯を外す（タイミングの倍率の何乗）
   static double stuffK = 0.008; // 球威1あたりの芯ずれの増え方
   static double stuffCor = 0.002;
   /// 球種を読めても打ち消しきれない変化の割合：resid0 ＋ 変化量（0〜1）× residK
-  static double breakResid0 = 0.15, breakResidK = 0.7;
+  static double breakResid0 = 0.15, breakResidK = 0.4;
   /// 待ち球と違う球に気づけない割合の基準・気づいたときに直せずに残るずれ（待ち球の速さとの差に掛ける）・見誤ったときの曲がりのずれの倍率
-  static double notIdBase = 0.69, idRecog = 0.2, misBreakK = 1.2;
+  static double notIdBase = 0.97, idRecog = 0.2, misBreakK = 2.5;
+  /// ── 打席の組み立て（2026-12）──
+  /// 待ち球と速さが違うほど、遅い軌道で早く気づける：見誤りの割合 ÷ (1 ＋ (速さの差 ÷ distinctKm)²)
+  static double distinctKm = 50;
+  /// 待ち球と違ったときに残るタイミングのずれの上限（秒）：気づいたとき・見誤ったとき。見誤ったときに残る割合
+  static double idCap = 0.013, misCap = 0.035, misRecog = 0.5;
+  /// 見誤ったときの左右のずれの倍率
+  static double misExK = 0.6;
+  /// 見誤ったときの高さのずれの上限（m）
+  static double misEyCap = 0.13;
+  /// 見極めた変化球の高さ・左右のずれ：毎回同じ向きに残る割合／球ごとのばらつきになる割合。待ち球どおりならさらに knownMul 倍
+  static double residBias = 0.20, residSpread = 0.60, knownMul = 0.7;
+  /// 追い込まれると、待ち球を1つに絞らず平均の速さにも備える割合
+  static double coverMix = 0.25;
+  /// 打席内の慣れ：同じ球種を1球見るごとに famK（最大 famMax）
+  static double famK = 0.12, famMax = 0.3;
+  /// 球種ごとの速さ（その球種の標準からの差）：見極めの時間（typeFastId）・芯ずれ（typeFastCon）
+  static double typeFastId = 0.10, typeFastCon = 0.04;
+  /// 重さ1あたりの芯ずれ（重い球は芯でとらえにくい）
+  static double heavyConK = 0.0012;
+  /// 飛びやすさ：キレ1あたり・体感球速1km/hあたりの反発の減り方（差し込まれて押し返せない）
+  static double sharpCor = 0.0004, veloCor = 0.0005;
+  /// ゾーンの外（上下）の球：バットの出が窮屈で振りが弱い（端から0.7外れて outVBat だけ）
+  static double outVBat = 0.10;
+  /// 早い・遅いスイングの円弧で芯が先へずれる量の倍率と上限（m）
+  static double arcK = 0.3, arcCap = 0.06;
+  /// 見誤ったとき、体勢を崩してスイングが弱くなる割合（残ったずれ 0.03 秒あたり）
+  static double offBalance = 0.10;
   /// 緩急：直前の球の速さに引っ張られる割合（ミート60）
   static double prevPull = 0.25;
   /// 芯ずれ：変化量の山形（ピーク brkPeak）の効き・キレ1あたりの効き
-  static double brkConK = 0.15, brkPeak = 0.25, sharpConK = 0.002;
+  static double brkConK = 0.05, brkPeak = 0.25, sharpConK = 0.002;
   /// 大きい変化（変化量 55 超）：合わせきれずに空振り（bigWhiff）。当たれば芯ずれは小さめ（bigEase の分だけ高さのずれを減らす）
-  static double bigWhiff = 0.12, bigEase = 0.4; // 球威1あたりの反発の減り方 // 球種の見誤りやすさ（三振の多さ。NPB の三振率 約19% に合わせた値）
+  static double bigWhiff = 0.06, bigEase = 0.4; // 球威1あたりの反発の減り方 // 球種の見誤りやすさ（三振の多さ。NPB の三振率 約19% に合わせた値）
 
   /// バットの芯の速さ（m/s）：パワー → 約30〜36m/s（時速110〜130km）。バットの慣性モーメントで変わる
   static double batSpeed(BatterSkill b) => Spec.bat ? Spec.batSpeed(b.power) * b.bat.swingSpeedRatio : (25.0 + b.power * 0.08) * b.bat.swingSpeedRatio * vBatScale;
 
+  static double _tanh(double x) {
+    final e = m.exp(2 * x.clamp(-8.0, 8.0));
+    return (e - 1) / (e + 1);
+  }
+
   static double _g(m.Random r) => m.sqrt(-2 * m.log(1 - r.nextDouble())) * m.cos(2 * m.pi * r.nextDouble());
 
   static SwingOutcome swing(BatterSkill b, SwingRead read, IncomingPitch p,
-      {required m.Random rnd, double corScale = 1, double launchBias = 0, double betaBias = 0, double speedMul = 1, bool twoStrikes = false, double edge = 0, double courseBias = 0}) {
+      {required m.Random rnd, double corScale = 1, double launchBias = 0, double betaBias = 0, double speedMul = 1, bool twoStrikes = false, double edge = 0, double reach = 0}) {
     // ── 球種の見極め：待っていない方の球が来ると見誤りやすい（キレがあるほど、選球眼が低いほど）──
     final vMul = p.perceivedKmh > 0 ? Velo.timingMul(p.perceivedKmh, adapt: Velo.adapt(b.meet, b.eye, b.power)) : 1.0; // 速い投手ほど指数関数的に差し込まれる
     final vLin = p.perceivedKmh > 0 ? ((p.perceivedKmh - Velo.pivot) * 0.012).clamp(-0.25, 0.3) : 0.0;
     final bool guessed = p.guessKmh > 0;
+    final fam = (p.seenInPa * famK).clamp(0.0, famMax);
+    final dvG = guessed ? (p.speedKmh - p.guessKmh).abs() : 0.0;
+    final distinct = 1 / (1 + (dvG / distinctKm) * (dvG / distinctKm));
     final double notId = (notIdBase * (1 + vLin) * (1 - (b.eye - 60) * 0.005 - (b.meet - 60) * 0.011) * (1 + (p.sharp - 60) * 0.015) * misScale * (twoStrikes ? 0.75 : 1.0) * (p.hanging ? 0.6 : 1.0)).clamp(0.02, 0.9);
-    final misP = guessed ? (p.guessSame ? 0.0 : notId) : ((1 + vLin) * (p.fastLike ? (1 - read.pFast) * 0.55 : read.pFast * 0.75) * (1 - (b.eye - 60) * 0.005 - (b.meet - 60) * 0.011) * (1 + (p.sharp - 60) * 0.015) * misScale * (twoStrikes ? 0.75 : 1.0) * (p.hanging ? 0.6 : 1.0)).clamp(0.02, 0.9); // 追い込まれると当てにいく
+    final misP = guessed ? (p.guessSame ? 0.0 : (notId * distinct * p.disguise * (1 + p.typeFast * typeFastId) * (1 - fam)).clamp(0.02, 0.95)) : ((1 + vLin) * (p.fastLike ? (1 - read.pFast) * 0.55 : read.pFast * 0.75) * (1 - (b.eye - 60) * 0.005 - (b.meet - 60) * 0.011) * (1 + (p.sharp - 60) * 0.015) * misScale * (twoStrikes ? 0.75 : 1.0) * (p.hanging ? 0.6 : 1.0)).clamp(0.02, 0.9); // 追い込まれると当てにいく
     final misread = rnd.nextDouble() < misP;
     // ── タイミング：待っていた球の速さで振り出し、見極めた分だけ直す ──
     var vExp = misread ? (p.fastLike ? read.vSlow : read.vFast) : (p.fastLike ? read.vFast : read.vSlow);
@@ -108,22 +155,26 @@ class SwingModel {
     if (guessed) {
       // 待ち球の速さで振り出す。待ち球どおりならずれは緩急の分だけ。違うと気づけば、待ち球との差を idRecog だけ残して直す
       vExp = p.guessSame ? p.speedKmh : p.guessKmh;
-      if (!misread && !p.guessSame) recog *= idRecog / 0.35;
+      recog = misread ? misRecog : (p.guessSame ? recog : recog * idRecog / 0.35);
+      if (twoStrikes && p.mixKmh > 0) vExp += (p.mixKmh - vExp) * coverMix;
       // 緩急：体内時計が直前の球の速さに引っ張られる（ミートが高いほど引っ張られにくい）
       if (p.prevKmh > 0) {
         final pull = (prevPull * (1 - (b.meet - 60) * 0.01)).clamp(0.1, 0.4);
         vExp += (p.prevKmh - vExp) * pull;
       }
     }
-    // 苦手コースは攻め続けるだけで抑えきれないよう、マイナス補正を穏やかに抑える
-    final cbEff = courseBias < 0 ? (courseBias * 0.45).clamp(-0.5, 0.0) : (courseBias * 0.75).clamp(0.0, 0.85);
     final dtRaw = p.time - p.time * p.speedKmh / vExp; // ＋＝球が予想より遅い → 打者は早い
     // 強振（高パワー）ほどスイングが大きくなり芯・タイミングのブレがわずかに増える（パワー系がアベレージ型になりすぎるのを防止）
     final powSpread = 1.0 + m.max(0, b.power - 70) * 0.0070;
-    final sigT = (0.0122 - (b.meet - 60) * 0.00018).clamp(0.0038, 0.022) * noiseScale * timingScale * powSpread * (twoStrikes ? 0.9 : 1.0) * vMul * (1.0 - cbEff * 0.12);
-    final dt = dtRaw * recog + _g(rnd) * sigT + b.pull * 0.004;
+    final sigT = (0.0122 - (b.meet - 60) * 0.00018).clamp(0.0038, 0.022) * noiseScale * timingScale * powSpread * (twoStrikes ? 0.9 : 1.0) * vMul;
+    // 残るずれには上限がある（違うと気づけば、手を残して合わせにいける）
+    final dtCap = misread ? misCap : idCap;
+    final dtMean = guessed ? dtCap * _tanh(dtRaw * recog / dtCap) : dtRaw * recog;
+    final skill = guessed ? (1 - fam * 0.4) * (1 + p.typeFast * typeFastCon) : 1.0;
+    final dt = dtMean + _g(rnd) * sigT * skill;
     // ── スイング ──
-    var vBat = batSpeed(b) * speedMul * (twoStrikes ? 0.97 : 1.0) * (1.0 + cbEff * 0.025);
+    var vBat = batSpeed(b) * speedMul * (twoStrikes ? 0.97 : 1.0) * (1 - outVBat * reach);
+    if (guessed && misread) vBat *= 1 - offBalance * (dtMean.abs() / 0.03).clamp(0.0, 1.0);
     if (dt.abs() > 0.06) vBat *= 0.85; // 大きく崩されると当てにいくだけ
     final zPlate = 0.75 + p.zoneZ * 0.28;
     final attack = (Spec.bat ? Spec.attack(b.traj) : 3.0 + (b.traj - 1) * 3.0) + (0.75 - zPlate) * 14 + launchBias * 0.5;
@@ -139,9 +190,11 @@ class SwingModel {
     double eyLate;
     if (guessed && misread) {
       // 待ち球と来た球の、終盤の曲がりの差の分だけ高さがずれる
-      eyLate = 0.5 * (p.aLate.z - p.guessALate.z) * tRem * tRem * latePow * misBreakK;
+      eyLate = misEyCap * _tanh(0.5 * (p.aLate.z - p.guessALate.z) * tRem * tRem * latePow * misBreakK / misEyCap);
     } else if (guessed) {
-      eyLate = p.fastLike ? 0.0 : 0.5 * p.aLate.z * tRem * tRem * latePow * resid;
+      // 見極めた変化球：少しは同じ向き（曲がり幅を小さく見積もる）に残り、あとは球ごとのばらつきになる
+      final d = p.fastLike ? 0.0 : 0.5 * p.aLate.z * tRem * tRem * latePow * resid * (p.guessSame ? knownMul : 1.0) * skill;
+      eyLate = d * residBias + d * residSpread * _g(rnd);
     } else if (p.fastLike) {
       // 直球：変化球と見誤ると、落ちると見込んで下を振る → 下を叩く（ポップフライ・空振り）
       eyLate = misread ? 0.5 * read.slowDrop * tRem * tRem : 0.0;
@@ -161,20 +214,20 @@ class SwingModel {
     // 変化量：小〜中くらいの変化は当たるが芯を外す（山形。大きい変化は空振りで効き、当たれば芯ずれは小さめ）。キレも芯を外す
     final bs = p.brk / brkPeak;
     final brkMul = guessed ? (1 + brkConK * bs * m.exp(1 - bs)) * (1 + (p.sharp - 60) * sharpConK).clamp(0.85, 1.2) : 1.0;
-    final sigY = (Spec.bat ? Spec.sigEy(b.meet) : (0.016 + (100 - b.meet) * 0.00025) * noiseScale * contactScale) * powSpread * (1 + edge * 0.9).clamp(0.65, 2.0) * (1.0 - cbEff * 0.18) * stuffMul * brkMul * m.pow(vMul, veloContact);
+    final sigY = (Spec.bat ? Spec.sigEy(b.meet) : (0.016 + (100 - b.meet) * 0.00025) * noiseScale * contactScale) * powSpread * (1 + edge * 0.9).clamp(0.65, 3.0) * stuffMul * brkMul * p.odd * (1 + (p.heavy - 60) * heavyConK).clamp(0.9, 1.1) * skill * m.pow(vMul, veloContact);
     final ey = aim + eyLate + eyTiming + _g(rnd) * sigY;
-    // ── 長さ方向（＋＝先）── 投手から見て右（x の＋）は右打者の外角
-    final outside = b.lefty ? -p.zoneX : p.zoneX;
+    // ── 長さ方向（＋＝先）── ゾーンの x の＋は三塁側＝右打者の内角（Zone.worldX は −x）
+    final outside = b.lefty ? p.zoneX : -p.zoneX;
     final exLate = (guessed && misread)
-        ? 0.5 * (p.aLate.x - p.guessALate.x) * tRem * tRem * latePow * (b.lefty ? 1 : -1)
-        : 0.5 * p.aLate.x * tRem * tRem * latePow * (b.lefty ? 1 : -1) * (p.fastLike ? 0 : 1);
+        ? 0.5 * (p.aLate.x - p.guessALate.x) * tRem * tRem * latePow * (b.lefty ? -1 : 1) * misExK
+        : 0.5 * p.aLate.x * tRem * tRem * latePow * (b.lefty ? -1 : 1) * (p.fastLike ? 0 : 1) * (guessed ? resid * (p.guessSame ? knownMul : 1.0) * skill * (residBias + residSpread * _g(rnd)) : 1.0);
     final ex = outside * 0.09 + exLate + _g(rnd) * (Spec.bat ? Spec.sigEx(b.meet) : (0.02 + (100 - b.meet) * 0.0002) * noiseScale);
     // ── 横の向き（＋＝右翼側）とスイング円弧の幾何学・加速プロファイル ──
     final pullSign = b.lefty ? 1.0 : -1.0;
     final beta = pullSign * (b.pull * 8 + (-outside) * 10 + dt * 2200) + betaBias;
     final thetaPull = pullSign * beta;
     // 円弧半径 ~0.55m：垂直から傾くほど軌道が体側へ引かれ、芯が先端(+)側へズレる
-    final arcEx = 0.55 * (1.0 - m.cos(beta * deg));
+    final arcEx = m.min(arcCap, arcK * 0.55 * (1.0 - m.cos(beta * deg)));
     final exFull = ex + arcEx;
     // 人体のスイング加速：体前（+8°＋引っ張りポイント）で最大速度に達し、振り遅れ側は加速途中
     final thetaPeak = 8.0 + b.pull * 6.0;
@@ -185,7 +238,7 @@ class SwingModel {
     final missT = ((dt.abs() - 0.025) / 0.03).clamp(0.0, 1.0);
     if (ey.abs() >= BatPhysics.reach || exFull > 0.17 || exFull < -0.42 || rnd.nextDouble() < missT || (big > 0 && rnd.nextDouble() < bigWhiff * big)) return SwingOutcome(true, im, null, dt);
     final meetCor = 1.0 + ((b.meet - 74) * 0.0020).clamp(-0.045, 0.055);
-    final ball = BatPhysics.collide(im, p.vel, p.omega, corBase: BatPhysics.cor0 * corScale * meetCor * (1 - (p.stuff - 74) * stuffCor).clamp(0.9, 1.06)); // 球威：押し込まれて打球が弱い
+    final ball = BatPhysics.collide(im, p.vel, p.omega, corBase: BatPhysics.cor0 * corScale * meetCor * (1 - (p.stuff - 74) * stuffCor).clamp(0.9, 1.06) * (1 - (p.sharp - 60) * sharpCor).clamp(0.96, 1.03) * (p.perceivedKmh > 0 ? (1 - (p.perceivedKmh - Velo.pivot) * veloCor).clamp(0.97, 1.03) : 1.0)); // 球威：押し込まれて打球が弱い
     return SwingOutcome(false, im, ball, dt);
   }
 }

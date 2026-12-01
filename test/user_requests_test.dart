@@ -262,13 +262,13 @@ void main() {
     final cp = CareerPath.of(f);
     expect(cp, ['出身　アメリカ', '3A・OKC（2022）*', 'MLB・LAD／3A・OKC（2023）*', '3A・OKC（2024）*']);
 
-    // コース相性は -1.0〜1.0 に収まり、内外角/高低で符号が反転する
+    // 得意・苦手は -1.0〜1.0 に収まり、右打席と左打席では左右が入れ替わる
     final b = Player(id: 'batter_course_1', lastName: '打者', isPitcher: false, bats: 'R', mainPos: '一塁手');
-    final a1 = BattingSplits.courseAffinity(b, -0.8, 0.8, 'R');
-    final a2 = BattingSplits.courseAffinity(b, 0.8, -0.8, 'R');
+    final a1 = BattingSplits.aptitude(b, -0.8, 0.8, 'R', 'ストレート', 150);
+    final a2 = BattingSplits.aptitude(b, 0.8, 0.8, 'L', 'ストレート', 150);
     expect(a1, inInclusiveRange(-1.0, 1.0));
     expect(a2, inInclusiveRange(-1.0, 1.0));
-    expect(a1, closeTo(-a2, 1e-9));
+    expect(a1, closeTo(a2, 1e-9));
   });
 
   test('試合数118/143/156の交流戦・同一リーグ試合数内訳', () async {

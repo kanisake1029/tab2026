@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:npb_pennant_app/db/app_database.dart';
 import 'package:npb_pennant_app/engine/match_simulator.dart';
 import 'package:npb_pennant_app/engine/pitch_catalog.dart';
+import 'package:npb_pennant_app/engine/spec_constants.dart';
 import 'package:npb_pennant_app/engine/swing_model.dart';
 import 'package:npb_pennant_app/engine/velo.dart';
 import 'package:npb_pennant_app/models/player.dart';
@@ -26,6 +27,9 @@ void main() {
     final env = Platform.environment;
     double? e(String k) => env[k] == null ? null : double.parse(env[k]!);
     SwingModel.noiseScale = e('NOISE') ?? SwingModel.noiseScale;
+    if (env['EYB'] != null) Spec.sigEyBase = e('EYB')!;
+    if (env['BA'] != null) Spec.batA = e('BA')!;
+    if (env['BB'] != null) Spec.batB = e('BB')!;
     Velo.pivot = e('PIVOT') ?? Velo.pivot; MatchSimulator.levelGain = e('GAIN') ?? MatchSimulator.levelGain; MatchSimulator.levelGainP = e('GAINP') ?? MatchSimulator.levelGainP; Velo.fastLinK = e('LINK') ?? Velo.fastLinK; SwingModel.notIdBase = e('NOTID') ?? SwingModel.notIdBase; SwingModel.idRecog = e('IDREC') ?? SwingModel.idRecog; SwingModel.misScale = e('MISS') ?? SwingModel.misScale; SwingModel.timingScale = e('TIMS') ?? SwingModel.timingScale;
     final npb = a.teams.where((t) => t.league == 'CL' || t.league == 'PL').toList();
     Team copy(Team t) => Team.fromJson(jsonDecode(jsonEncode(t.toJson())) as Map<String, dynamic>, Player.fromJson);
