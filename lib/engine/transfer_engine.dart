@@ -102,32 +102,38 @@ class TransferEngine {
     final c = p.career;
     final type = CoachEngine.playerType(p);
     final exp = <String, int>{};
-    int cl(num v) => v.round().clamp(20, 95).toInt();
+    int cl(num v) => v.round().clamp(25, 95).toInt();
     double fame;
     Map<String, int> career;
+    final titleBonus = (p.honors.where((h) => !h.contains('月間') && !h.contains('プロ初') && !h.contains('達成')).length * 1.5).clamp(0.0, 12.0);
     if (p.isPitcher) {
       final era = c.inningsPitched == 0 ? 450 : (c.era * 100).round();
+      final ip = c.inningsPitched / 3.0;
       career = {'games': c.games, 'wins': c.wins, 'saves': c.saves, 'era': era};
-      fame = (c.wins / 200 + c.saves / 250).clamp(0, 1.2);
-      exp['球速球威'] = cl(48 + (type == '剛腕派' ? 16 : 0) + (type == 'イニングイーター' ? 6 : 0) + c.wins / 220 * 12);
-      exp['制球'] = cl(48 + (type == '技巧派' ? 16 : 0) + (era < 320 ? 6 : 0));
-      exp['スタミナ'] = cl(46 + (type == 'イニングイーター' ? 16 : 0));
-      exp['変化球'] = cl(48 + (type == '技巧派' ? 14 : 0) + (type == '本格派' ? 5 : 0));
-      exp['打撃'] = cl(32 + r.nextInt(18));
-      exp['守備'] = cl(38 + r.nextInt(20));
-      exp['走塁'] = cl(32 + r.nextInt(18));
+      fame = (c.wins / 180 + c.saves / 220 + c.holds / 250 + ip / 2000 * 0.4).clamp(0, 1.3);
+      final eraBonus = c.inningsPitched >= 300 ? ((350 - era) / 14.0).clamp(-10.0, 16.0) : -6.0;
+      final k9Bonus = c.inningsPitched >= 300 ? ((c.pitcherStrikeouts * 27.0 / c.inningsPitched - 7.0) * 2.5).clamp(-6.0, 10.0) : 0.0;
+      exp['球速球威'] = cl(42 + (type == '剛腕派' ? 12 : 0) + (p.pitchPower - 50) * 0.25 + (c.wins / 160 * 16).clamp(0, 20) + k9Bonus + titleBonus * 0.5);
+      exp['制球'] = cl(44 + (type == '技巧派' ? 12 : 0) + (p.control - 50) * 0.25 + eraBonus + titleBonus * 0.4);
+      exp['スタミナ'] = cl(42 + (type == 'イニングイーター' ? 12 : 0) + (ip / 1800 * 22).clamp(0, 24) + (p.stamina - 50) * 0.2);
+      exp['変化球'] = cl(44 + (type == '技巧派' ? 10 : 0) + (type == '本格派' ? 5 : 0) + eraBonus * 0.6 + k9Bonus * 0.7 + titleBonus * 0.4);
+      exp['打撃'] = cl(30 + r.nextInt(16));
+      exp['守備'] = cl(36 + r.nextInt(18));
+      exp['走塁'] = cl(30 + r.nextInt(16));
     } else {
       final avg = c.atBats == 0 ? 200 : (c.battingAverage * 1000).round();
       career = {'games': c.games, 'hits': c.hits, 'hr': c.homeRuns, 'avg': avg};
-      fame = (c.hits / 2000 + c.homeRuns / 400).clamp(0, 1.2);
-      exp['打撃'] = cl(44 + c.hits / 2500 * 28 + (avg - 260) * 0.12 + (type == '打撃職人型' || type == 'スラッガー型' ? 6 : 0));
-      exp['守備'] = cl(48 + (type == '守備職人型' ? 18 : 0) + (type == '俊足巧打型' ? 6 : 0));
-      exp['走塁'] = cl(46 + (type == '俊足巧打型' ? 18 : 0) + (type == '素材型' ? 8 : 0));
+      fame = (c.hits / 1800 + c.homeRuns / 350 + c.stolenBases / 350 * 0.4).clamp(0, 1.3);
+      final batStat = c.atBats >= 500 ? ((c.hits / 2000 * 24).clamp(0, 26) + (c.homeRuns / 350 * 12).clamp(0, 14) + ((avg - 255) * 0.16).clamp(-10, 14)) : -6.0;
+      final ggCount = p.honors.where((h) => h.contains('ゴールデングラブ')).length;
+      exp['打撃'] = cl(42 + batStat + (p.contact - 55) * 0.2 + (type == '打撃職人型' || type == 'スラッガー型' ? 5 : 0) + titleBonus * 0.5);
+      exp['守備'] = cl(42 + (p.catchSkill - 50) * 0.25 + (type == '守備職人型' ? 12 : 0) + (ggCount * 4).clamp(0, 16) + (c.games / 1500 * 10).clamp(0, 12));
+      exp['走塁'] = cl(40 + (p.run - 50) * 0.25 + (c.stolenBases / 250 * 22).clamp(0, 24) + (type == '俊足巧打型' ? 10 : 0));
       for (final k in ['球速球威', '制球', 'スタミナ', '変化球']) {
-        exp[k] = cl(32 + r.nextInt(16));
+        exp[k] = cl(30 + r.nextInt(15));
       }
     }
-    exp['人望'] = cl(44 + fame * 16 + (p.trust - 50) * 0.3 + r.nextInt(21) - 10);
+    exp['人望'] = cl(44 + fame * 18 + (p.trust - 50) * 0.3 + titleBonus * 0.5 + r.nextInt(15) - 7);
     for (final k in ['代打判断', '継投判断', '守備交代判断', '走塁判断']) {
       exp[k] = cl(42 + r.nextInt(26) - 8);
     }

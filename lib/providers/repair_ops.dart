@@ -2079,4 +2079,114 @@ extension RepairOps on AppState {
     debugPrint('ABROAD NPB OVERLAP CLEAN V1: $fixed');
     return fixed > 0;
   }
+
+  /// 既存セーブの記録・経歴表記を最新ルールへ1回だけ書き換える（S25スロット1等の既存データ修復用）：
+  ///  1. 同一試合日の「1試合〇安打」「1試合〇本塁打」「1試合〇打点」を1件に統合
+  ///  2. オフシーズン中の未出場選手に残っていた seasonTeams（東/横）をクリア
+  ///  3. 既存 chron_YYYY で契約満了後に同球団と再契約した外国人の「退団（帰国）」→「来日して入団」表記を「契約満了」→「再契約」へ整理
+  Future<bool> _repairRecordsAndHonorsV2(Map<String, String> kv, Map<String, String> dirtyKv) async {
+    const kKey = 'recordsRepairV2';
+    if (kv[kKey] == '1') return false;
+    kv[kKey] = '1';
+    dirtyKv[kKey] = '1';
+    var changed = false;
+
+    final seen = Set<Player>.identity();
+    final allPlayers = <Player>[
+      ...teams.expand((t) => t.players),
+      ...freeAgents.map((f) => f.player),
+      ...?otherWorld?.allPlayers,
+    ];
+
+    final singleGameRe = RegExp(r'^(\d{4}年\d+月\d+日)\s+1試合(\d+安打|\d+本塁打|\d+打点)$');
+    List<String> mergeSingleGameHonors(List<String> hs) {
+      final byDay = <String, List<String>>{};
+      final out = <String>[];
+      final placeholderIdx = <String, int>{};
+      for (final h in hs) {
+        final m = singleGameRe.firstMatch(h);
+        if (m == null) {
+          out.add(h);
+          continue;
+        }
+        final day = m.group(1)!, part = m.group(2)!;
+        final parts = byDay.putIfAbsent(day, () {
+          placeholderIdx[day] = out.length;
+          out.add('');
+          return <String>[];
+        });
+        if (!parts.contains(part)) parts.add(part);
+      }
+      if (byDay.isEmpty) return hs;
+      int orderOf(String p) => p.endsWith('安打') ? 0 : (p.endsWith('本塁打') ? 1 : 2);
+      byDay.forEach((day, parts) {
+        parts.sort((a, b) => orderOf(a).compareTo(orderOf(b)));
+        out[placeholderIdx[day]!] = '$day 1試合${parts.join('')}';
+      });
+      return out;
+    }
+
+    final isOff = seasonFinished || isBeforeOpeningDay(currentDate) || currentDate.month >= 11;
+    for (final p in allPlayers) {
+      if (!seen.add(p)) continue;
+      final merged = mergeSingleGameHonors(p.honors);
+      if (merged.length != p.honors.length) {
+        p.honors = merged;
+        changed = true;
+      }
+      if (isOff && p.seasonTeams.isNotEmpty) {
+        p.seasonTeams = [];
+        changed = true;
+      }
+    }
+    for (final r in retirees) {
+      final raw = List<String>.from(r['honors'] as List? ?? const []);
+      final merged = mergeSingleGameHonors(raw);
+      if (merged.length != raw.length) {
+        r['honors'] = merged;
+        changed = true;
+      }
+    }
+
+    // chron_YYYY の「退団（帰国）」直後に同球団へ「来日して入団」している誤表記を再契約へ整形
+    final chronKeys = {
+      for (final k in kv.keys)
+        if (k.startsWith('chron_')) int.tryParse(k.substring(6)),
+      ...chronYears.keys,
+    }.whereType<int>().toList()
+      ..sort();
+    for (final y in chronKeys) {
+      final list = await chronicleOf(y);
+      var dir = false;
+      final leaveIdxByPidTeam = <String, int>{};
+      for (var i = 0; i < list.length; i++) {
+        final e = list[i];
+        final pid = e['pid'] as String?;
+        final tid = '${e['team'] ?? ''}';
+        if (pid == null || tid.isEmpty) continue;
+        final k = '$pid|$tid';
+        final pt = '${e['pt'] ?? ''}';
+        final txt = '${e['t'] ?? ''}';
+        if (e['k'] == 'leave' && (pt.contains('退団（帰国）') || txt.contains('退団（帰国）'))) {
+          leaveIdxByPidTeam[k] = i;
+        } else if (e['k'] == 'join' && (pt.contains('来日して') || txt.contains('来日して')) && leaveIdxByPidTeam.containsKey(k)) {
+          final li = leaveIdxByPidTeam.remove(k)!;
+          final le = list[li];
+          le['pt'] = '${le['pt'] ?? ''}'.replaceAll('を退団（帰国）。', 'を契約満了により自由契約。');
+          le['t'] = '${le['t'] ?? ''}'.replaceAll('が退団（帰国）。', 'が契約満了のため自由契約。');
+          e['pt'] = pt.replaceFirst(RegExp(r'来日して(.+?)に入団。'), r'$1と再契約。');
+          e['t'] = txt.replaceAll('来日して入団', '再契約');
+          dir = true;
+          changed = true;
+        }
+      }
+      if (dir) {
+        chronYears[y] = list;
+        dirtyKv['chron_$y'] = jsonEncode(list);
+      }
+    }
+
+    debugPrint('RECORDS & HONORS REPAIR V2: changed=$changed');
+    return changed;
+  }
 }

@@ -60,6 +60,7 @@ class _ScoutReportState extends State<ScoutReport> {
 
   String _mode = '1軍'; // 成績の表：1軍 / 2軍 / 守備（1軍の守備成績）
   int _careerSub = 0; // 経歴の中の小さなタブ（成績・表彰・年表・能力）
+  String _honorFilter = 'すべて'; // 表彰タブの項目別絞り込み
   int _splKind = 0; // 打撃の詳しい成績：0 コース・1 打球方向・2 球種・3 球速
   int _splPeriod = 0; // コース・方向の図の期間：0 今季・1 過去3年・2 通算
   int _tab = 0; // 0 能力・1 経歴（年度ごとの所属・成績・タイトルと記録、移籍の歩み）・2 フォーム・道具
@@ -764,26 +765,20 @@ class _ScoutReportState extends State<ScoutReport> {
               for (final y in pre) {
                 total.add(y.stats);
               }
-            } else {
-              final all = PlayerStats()..add(p.career);
-              if (all.games > known.games || all.pitchApps > known.pitchApps) {
-                final diff = _minus(all, known);
-                rows.insert(0, _cells('〜${hist.isEmpty ? sy - 1 : hist.first.$1 - 1}', '*', diff));
-                total.add(diff);
-              } else if (_otherTeam == null && p.proYears > 1 && hist.isEmpty && !p.joinedInGame && _mode == '1軍') {
-                final estYears = CareerEngine.estimateYears(p);
-                final firstY = sy - estYears.length;
-                final tid = t?.id ?? '';
-                for (var i = 0; i < estYears.length; i++) {
-                  rows.add(_cells('${firstY + i}', '${_teamName(tid, initial: true)}*', estYears[i]));
-                  total.add(estYears[i]);
-                }
+            } else if (_otherTeam == null && p.proYears > 1 && hist.isEmpty && !p.joinedInGame && _mode == '1軍') {
+              final estYears = CareerEngine.estimateYears(p);
+              final firstY = sy - estYears.length;
+              final tid = t?.id ?? '';
+              for (var i = 0; i < estYears.length; i++) {
+                rows.add(_cells('${firstY + i}', '${_teamName(tid, initial: true)}*', estYears[i]));
+                total.add(estYears[i]);
               }
             }
           }
           // 今季：他リーグで分けた分は別の行、同じリーグの移籍は「前/今」の球団で1行。
-          //  シーズンを締めた後（オフ）は今季の分も年度別の記録にあるので、二重に出さない
-          final closed = _mode == '3軍' ? thirdHist.any((h) => h.$1 == sy) : hist.any((h) => h.$1 == sy);
+          //  シーズンを締めた後（オフ）や開幕前のオフシーズンには次年度の成績行を出さない
+          final isOffseasonNpb = _otherTeam == null && (app is AppState) && ((app as AppState).seasonFinished || (app as AppState).currentDate.month >= 11 || (app as AppState).currentDate.month == 1);
+          final closed = isOffseasonNpb || (_mode == '3軍' ? thirdHist.any((h) => h.$1 == sy) : hist.any((h) => h.$1 == sy));
           for (final sp in _mode == '3軍' || closed ? const <Map>[] : p.seasonSplits) {
             final m = sp[_farm ? 'farm' : 'stats'];
             if (m is! Map) continue;
@@ -981,25 +976,6 @@ class _ScoutReportState extends State<ScoutReport> {
         child: CustomPaint(painter: _SprayPainter([for (var i = 0; i < 5; i++) st.spl['${pre}d$i']])),
       );
 
-  /// a − b（通算から、年度別の記録がある分を引いた残り）
-  PlayerStats _minus(PlayerStats a, PlayerStats b) {
-    final ja = a.toJson(), jb = b.toJson();
-    final out = <String, dynamic>{};
-    ja.forEach((k, v) {
-      if (v is int) {
-        final d = v - ((jb[k] ?? 0) as int);
-        out[k] = d < 0 ? 0 : d;
-      }
-      if (v is Map && v.values.every((x) => x is int)) {
-        // 守備位置ごとの試合・イニング
-        final bm = (jb[k] as Map?) ?? const {};
-        out[k] = {for (final e in v.entries) if ((e.value as int) - ((bm[e.key] ?? 0) as int) > 0) e.key: (e.value as int) - ((bm[e.key] ?? 0) as int)};
-      }
-    });
-    return PlayerStats.fromJson(out);
-  }
-
-
   // ---------------- 表彰・タイトル・記録 ----------------
   static const _posLeaderKeys = ['最多二塁打', '最多三塁打', '最多四球', '最高長打率', '最高OPS', '最多登板'];
   static const _negLeaderKeys = ['最多三振'];
@@ -1014,7 +990,13 @@ class _ScoutReportState extends State<ScoutReport> {
     if (h.contains('試合連続') || h.contains('連続試合') || h.contains('打席連続') || h.contains('打数連続') || h.contains('イニング連続') || h.contains('連続無失点')) {
       return '連続試合記録';
     }
-    if (h.contains('サイクル安打') || h.contains('ノーヒット') || h.contains('ノーヒッター') || h.contains('完全試合') || h.contains('1試合')) {
+    if (h.contains('サイクル安打') ||
+        h.contains('ノーヒット') ||
+        h.contains('ノーヒッター') ||
+        h.contains('完全試合') ||
+        h.contains('1試合') ||
+        h.contains('者連続奪三振') ||
+        h.contains('イマキュレートイニング')) {
       return '試合記録';
     }
     if (h.contains('通算')) return '通算記録';
@@ -1257,12 +1239,15 @@ class _ScoutReportState extends State<ScoutReport> {
           }
         }
         chronologicalHonors.sort((a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : (a.$2 != b.$2 ? a.$2.compareTo(b.$2) : a.$3.compareTo(b.$3)));
-        // タイトル系の○年連続○回目（初なら初）を時系列で集計
+        // タイトル系の○年連続○回目（初なら初）を時系列で集計しつつ項目別カウントも集計
         final titleCount = <String, ({int lastYear, int streak, int count})>{};
+        final catCounts = <String, int>{};
         final honorWidgets = <Widget>[];
         for (final it in chronologicalHonors) {
+          final cat = classifyHonor(it.$5);
+          catCounts[cat] = (catCounts[cat] ?? 0) + 1;
           var suffix = '';
-          if (classifyHonor(it.$5) == 'タイトル' && !it.$5.contains('回目') && !it.$5.contains('（初）')) {
+          if (cat == 'タイトル' && !it.$5.contains('回目') && !it.$5.contains('（初）')) {
             final key = honorBodyKey(it.$5);
             final cur = titleCount[key];
             if (cur == null) {
@@ -1275,34 +1260,48 @@ class _ScoutReportState extends State<ScoutReport> {
               suffix = nextStreak >= 2 ? '（$nextStreak年連続$nextCount回目）' : '（$nextCount回目）';
             }
           }
-          honorWidgets.add(honorRow(it.$4, it.$5, it.$6, est: it.$7, extraSuffix: suffix));
+          if (_honorFilter == 'すべて' || _honorFilter == cat) {
+            honorWidgets.add(honorRow(it.$4, it.$5, it.$6, est: it.$7, extraSuffix: suffix));
+          }
         }
         final honorsView = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (_titles.isNotEmpty || estTitles.isNotEmpty) ...[
             _honorsSection(estTitles),
             const SizedBox(height: 8),
           ],
-          _title('表彰・記録（時系列）'),
-          Wrap(spacing: 6, runSpacing: 4, children: [
+          _title('表彰・記録（項目別フィルタ可）'),
+          Wrap(spacing: 5, runSpacing: 4, children: [
             for (final b in const [
-              ('タイトル', Color(0xFFFEF3C7), Color(0xFFF59E0B), Color(0xFF92400E)),
-              ('表彰', Color(0xFFF3E8FF), Color(0xFFC084FC), Color(0xFF6B21A8)),
-              ('プロ初記録', Color(0xFFE0F2FE), Color(0xFF38BDF8), Color(0xFF0369A1)),
-              ('シーズン記録', Color(0xFFCCFBF1), Color(0xFF2DD4BF), Color(0xFF0F766E)),
-              ('シーズン連続', Color(0xFFDCFCE7), Color(0xFF4ADE80), Color(0xFF166534)),
-              ('試合記録', Color(0xFFFFEDD5), Color(0xFFFB923C), Color(0xFF9A3412)),
-              ('連続試合', Color(0xFFE0E7FF), Color(0xFF818CF8), Color(0xFF3730A3)),
-              ('通算記録', Color(0xFFDBEAFE), Color(0xFF60A5FA), Color(0xFF1E40AF)),
+              ('すべて', 'すべて', Color(0xFFF1F5F9), Color(0xFF94A3B8), Color(0xFF334155)),
+              ('タイトル', 'タイトル', Color(0xFFFEF3C7), Color(0xFFF59E0B), Color(0xFF92400E)),
+              ('表彰', '表彰', Color(0xFFF3E8FF), Color(0xFFC084FC), Color(0xFF6B21A8)),
+              ('プロ初記録', 'プロ初記録', Color(0xFFE0F2FE), Color(0xFF38BDF8), Color(0xFF0369A1)),
+              ('シーズン記録', 'シーズン記録', Color(0xFFCCFBF1), Color(0xFF2DD4BF), Color(0xFF0F766E)),
+              ('シーズン連続記録', 'シーズン連続', Color(0xFFDCFCE7), Color(0xFF4ADE80), Color(0xFF166534)),
+              ('試合記録', '試合記録', Color(0xFFFFEDD5), Color(0xFFFB923C), Color(0xFF9A3412)),
+              ('連続試合記録', '連続試合', Color(0xFFE0E7FF), Color(0xFF818CF8), Color(0xFF3730A3)),
+              ('通算記録', '通算記録', Color(0xFFDBEAFE), Color(0xFF60A5FA), Color(0xFF1E40AF)),
             ])
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                decoration: BoxDecoration(color: b.$2, borderRadius: BorderRadius.circular(3), border: Border.all(color: b.$3)),
-                child: Text(b.$1, style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: b.$4)),
+              InkWell(
+                borderRadius: BorderRadius.circular(4),
+                onTap: () => setState(() => _honorFilter = b.$1),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: _honorFilter == b.$1 ? b.$4 : b.$3,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: b.$4, width: _honorFilter == b.$1 ? 1.5 : 1),
+                  ),
+                  child: Text(
+                    '${b.$2}${b.$1 == 'すべて' ? '(${chronologicalHonors.length})' : ((catCounts[b.$1] ?? 0) > 0 ? '(${catCounts[b.$1]})' : '')}',
+                    style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: _honorFilter == b.$1 ? Colors.white : b.$5),
+                  ),
+                ),
               ),
           ]),
           const SizedBox(height: 6),
           if (honorWidgets.isEmpty)
-            const Text('表彰・記録はまだありません', style: TextStyle(fontSize: 11.5, color: _sub))
+            Text(_honorFilter == 'すべて' ? '表彰・記録はまだありません' : '「$_honorFilter」の記録はありません', style: const TextStyle(fontSize: 11.5, color: _sub))
           else
             ...honorWidgets,
         ]);

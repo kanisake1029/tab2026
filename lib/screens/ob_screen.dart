@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
+import '../engine/other_league_engine.dart';
 import '../models/player.dart';
 import '../providers/app_state.dart';
 import '../utils/standings.dart';
 import '../widgets/frozen_table.dart';
+import '../widgets/player_detail_dialog.dart';
 
 const _ink = Color(0xFF1C1917);
 const _sub = Color(0xFF78716C);
 const _line = Color(0xFFE7E5E4);
 const _bg = Color(0xFFF5F5F4);
 
-/// 引退した選手（OB）の一覧。球団で絞り込み、タップで年度別成績と経歴
+/// 引退した選手（OB）＋退団して他球団・他リーグで現役の選手一覧
 class ObListView extends StatefulWidget {
   final AppState app;
   const ObListView({super.key, required this.app});
@@ -20,25 +22,99 @@ class ObListView extends StatefulWidget {
 class _ObListViewState extends State<ObListView> {
   String _team = '';
   String _q = '';
+  int _tab = 0; // 0: 引退OB, 1: 退団・他球団/他リーグ現役
+
+  bool _obBelongsTo(Map<String, dynamic> e, String teamId, String shortName, String fullName) {
+    if (teamId.isEmpty) return true;
+    if (e['team'] == teamId) return true;
+    final tn = '${e['teamName'] ?? ''}';
+    if (tn == shortName || tn == fullName) return true;
+    final di = '${e['draftInfo'] ?? ''}';
+    if (di.contains(shortName) || di.contains(fullName)) return true;
+    final moves = (e['moves'] as List? ?? const []).map((x) => '$x');
+    if (moves.any((m) => m.contains(shortName) || m.contains(fullName))) return true;
+    return false;
+  }
+
+  bool _activeLeftTeam(Player p, String teamId, String shortName, String fullName, {String? fromNpbNote}) {
+    if (teamId.isEmpty) return true;
+    if (p.draftInfo.contains(shortName) || p.draftInfo.contains(fullName)) return true;
+    if (p.moves.any((m) => m.contains(shortName) || m.contains(fullName))) return true;
+    if (fromNpbNote != null && (fromNpbNote.contains(shortName) || fromNpbNote.contains(fullName))) return true;
+    return false;
+  }
 
   @override
   Widget build(BuildContext context) {
     final app = widget.app;
-    final list = app.retirees.where((e) => (_team.isEmpty || e['team'] == _team) && (_q.isEmpty || '${e['name']}'.contains(_q))).toList()
+    final selTeamId = _tab == 1 && _team.isEmpty ? app.myTeamId : _team;
+    final selTeamObj = app.teamById(selTeamId);
+    final shortName = selTeamObj == null ? '' : teamShort(selTeamObj);
+    final fullName = selTeamObj?.name ?? '';
+
+    final list = app.retirees
+        .where((e) => _obBelongsTo(e, _team, shortName, fullName) && (_q.isEmpty || '${e['name']}'.contains(_q)))
+        .toList()
       ..sort((a, b) {
         final c = ((b['year'] ?? 0) as int).compareTo((a['year'] ?? 0) as int);
         return c != 0 ? c : ((PlayerStats.fromJson(Map<String, dynamic>.from(b['career'] as Map? ?? {})).games).compareTo(PlayerStats.fromJson(Map<String, dynamic>.from(a['career'] as Map? ?? {})).games));
       });
+
+    // 退団して他球団・自由契約・他リーグで現役の元所属選手
+    final activeElsewhere = <(Player, String)>[];
+    if (_tab == 1 && selTeamObj != null) {
+      for (final t in app.teams.where((x) => x.id != selTeamId)) {
+        for (final p in t.players) {
+          if (_activeLeftTeam(p, selTeamId, shortName, fullName) && (_q.isEmpty || p.registeredName.contains(_q))) {
+            activeElsewhere.add((p, t.name));
+          }
+        }
+      }
+      for (final f in app.freeAgents) {
+        if ((f.fromTeamId == selTeamId || _activeLeftTeam(f.player, selTeamId, shortName, fullName)) &&
+            (_q.isEmpty || f.player.registeredName.contains(_q))) {
+          activeElsewhere.add((f.player, '自由契約（${f.reason}）'));
+        }
+      }
+      final ow = app.otherWorld;
+      if (ow != null) {
+        for (final ot in ow.teams) {
+          final lgName = OtherLeagueEngine.leagues[ot.leagueId]?.name ?? ot.leagueId;
+          for (final p in ot.players) {
+            final note = ow.fromNpb[p.id];
+            if (_activeLeftTeam(p, selTeamId, shortName, fullName, fromNpbNote: note) &&
+                (_q.isEmpty || p.registeredName.contains(_q))) {
+              activeElsewhere.add((p, '$lgName・${ot.short}'));
+            }
+          }
+        }
+      }
+      activeElsewhere.sort((a, b) => b.$1.ovr.compareTo(a.$1.ovr));
+    }
+
     return Column(children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+        padding: const EdgeInsets.fromLTRB(8, 6, 8, 2),
+        child: SegmentedButton<int>(
+          segments: const [
+            ButtonSegment(value: 0, label: Text('引退OB')),
+            ButtonSegment(value: 1, label: Text('退団・他球団/他リーグ現役')),
+          ],
+          selected: {_tab},
+          showSelectedIcon: false,
+          style: const ButtonStyle(visualDensity: VisualDensity.compact),
+          onSelectionChanged: (v) => setState(() => _tab = v.first),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
         child: Row(children: [
           Expanded(
             child: DropdownButton<String>(
-              value: _team,
+              value: _tab == 1 ? selTeamId : _team,
               isExpanded: true,
               items: [
-                const DropdownMenuItem(value: '', child: Text('全球団')),
+                if (_tab == 0) const DropdownMenuItem(value: '', child: Text('全球団')),
                 for (final t in app.teams.where((t) => t.league == 'CL' || t.league == 'PL')) DropdownMenuItem(value: t.id, child: Text(t.name, overflow: TextOverflow.ellipsis)),
               ],
               onChanged: (v) => setState(() => _team = v ?? ''),
@@ -51,31 +127,59 @@ class _ObListViewState extends State<ObListView> {
           ),
         ]),
       ),
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('引退した選手 ${list.length}人（新しい順）。タップで年度別成績と経歴', style: const TextStyle(fontSize: 11.5, color: _sub))),
-      Expanded(
-        child: list.isEmpty
-            ? const Center(child: Text('引退した選手はまだいません', style: TextStyle(color: _sub)))
-            : ListView(padding: const EdgeInsets.fromLTRB(8, 4, 8, 20), children: [
-                for (final e in list)
-                  InkWell(
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ObDetailScreen(app: app, ob: e))),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
-                      decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: _line))),
-                      child: Row(children: [
-                        Expanded(
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text('${e['name']}${e['hof'] == true ? '　★殿堂' : ''}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
-                            Text('${e['pos'] ?? ''}　${e['teamName'] ?? ''}　${e['year']}年引退（${e['age']}歳）', style: const TextStyle(fontSize: 11.5, color: _sub)),
-                          ]),
-                        ),
-                        Text(_summary(e), style: const TextStyle(fontSize: 12, color: _ink)),
-                        const Icon(Icons.chevron_right, size: 18, color: _sub),
-                      ]),
+      if (_tab == 0) ...[
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('引退した選手 ${list.length}人（元所属含む・新しい順）。タップで年度別成績と経歴', style: const TextStyle(fontSize: 11.5, color: _sub))),
+        Expanded(
+          child: list.isEmpty
+              ? const Center(child: Text('引退した選手はまだいません', style: TextStyle(color: _sub)))
+              : ListView(padding: const EdgeInsets.fromLTRB(8, 4, 8, 20), children: [
+                  for (final e in list)
+                    InkWell(
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ObDetailScreen(app: app, ob: e))),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
+                        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: _line))),
+                        child: Row(children: [
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text('${e['name']}${e['hof'] == true ? '　★殿堂' : ''}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                              Text('${e['pos'] ?? ''}　最終：${e['teamName'] ?? ''}　${e['year']}年引退（${e['age']}歳）', style: const TextStyle(fontSize: 11.5, color: _sub)),
+                            ]),
+                          ),
+                          Text(_summary(e), style: const TextStyle(fontSize: 12, color: _ink)),
+                          const Icon(Icons.chevron_right, size: 18, color: _sub),
+                        ]),
+                      ),
                     ),
-                  ),
-              ]),
-      ),
+                ]),
+        ),
+      ] else ...[
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('$fullNameを退団し他球団・他リーグで現役の選手 ${activeElsewhere.length}人', style: const TextStyle(fontSize: 11.5, color: _sub))),
+        Expanded(
+          child: activeElsewhere.isEmpty
+              ? const Center(child: Text('該当する選手はいません', style: TextStyle(color: _sub)))
+              : ListView(padding: const EdgeInsets.fromLTRB(8, 4, 8, 20), children: [
+                  for (final (p, where) in activeElsewhere)
+                    InkWell(
+                      onTap: () => showPlayerDetail(context, app, p, allowActions: false),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
+                        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: _line))),
+                        child: Row(children: [
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text('${p.registeredName}（${p.age}歳・${p.isPitcher ? '投手' : p.mainPosition}）', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+                              Text('現所属：$where', style: const TextStyle(fontSize: 11.5, color: _sub)),
+                            ]),
+                          ),
+                          Text('OVR ${p.ovr}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _ink)),
+                          const Icon(Icons.chevron_right, size: 18, color: _sub),
+                        ]),
+                      ),
+                    ),
+                ]),
+        ),
+      ],
     ]);
   }
 

@@ -8,6 +8,7 @@ import 'package:npb_pennant_app/engine/awards.dart';
 import 'package:npb_pennant_app/engine/batting_splits.dart';
 import 'package:npb_pennant_app/engine/career_path.dart';
 import 'package:npb_pennant_app/engine/condition_engine.dart';
+import 'package:npb_pennant_app/engine/draft_engine.dart';
 import 'package:npb_pennant_app/engine/foreign_engine.dart';
 import 'package:npb_pennant_app/engine/game_news.dart';
 import 'package:npb_pennant_app/engine/growth_curve.dart';
@@ -2840,6 +2841,73 @@ void main() {
     ForeignEngine.ensureFullProHistory(p, 2027, npbYears: {2023, 2024, 2025}, inOtherLeague: true);
     expect(p.abroad.any((l) => l.startsWith('2023') || l.startsWith('2024') || l.startsWith('2025')), isFalse);
     expect(p.abroad.any((l) => l.startsWith('2027')), isTrue);
+  });
+
+  test('①〜⑱総合検証：ドラフト比率/才能逆転・コーチ能力連動・配置転換・戦力外リスト・投手新記録分類', () async {
+    // ⑬ ドラフト候補の出身比率と才能・向上心水準（高卒・大卒 > 独立）
+    final prospects = DraftEngine.generate(2026, Random(7));
+    final hs = prospects.where((x) => x.category == '高校').toList();
+    final col = prospects.where((x) => x.category == '大学').toList();
+    final ind = prospects.where((x) => x.category == '独立').toList();
+    expect(hs.length, greaterThan(ind.length * 3));
+    expect(col.length, greaterThan(ind.length * 3));
+    double avg(Iterable<int> xs) => xs.reduce((a, b) => a + b) / xs.length;
+    expect(avg(hs.map((x) => x.player.talent)), greaterThan(avg(ind.map((x) => x.player.talent)) + 10));
+    expect(avg(col.map((x) => x.player.ambition)), greaterThan(avg(ind.map((x) => x.player.ambition)) + 8));
+
+    // ⑦ 成績とコーチ能力の連動（2000安打レジェンド > 控え）
+    final legend = Player(
+      id: 'leg_1', lastName: '名選手', isPitcher: false, mainPos: '遊撃手', age: 38,
+      contactLeft: 85, contactRight: 85, catchSkill: 85, run: 80,
+      career: PlayerStats(games: 2000, atBats: 7000, hits: 2100, homeRuns: 250, stolenBases: 220),
+      honors: ['2020年 首位打者', '2021年 ゴールデングラブ（遊）', '2022年 ゴールデングラブ（遊）'],
+    );
+    final bench = Player(
+      id: 'ben_1', lastName: '控え', isPitcher: false, mainPos: '遊撃手', age: 30,
+      contactLeft: 45, contactRight: 45, catchSkill: 45, run: 45,
+      career: PlayerStats(games: 40, atBats: 80, hits: 16),
+    );
+    final cLeg = TransferEngine.obFromPlayer(legend, 'T1', Random(1));
+    final cBen = TransferEngine.obFromPlayer(bench, 'T1', Random(1));
+    expect(cLeg.expected['打撃']!, greaterThan(cBen.expected['打撃']! + 15));
+    expect(cLeg.expected['守備']!, greaterThan(cBen.expected['守備']! + 10));
+
+    // ⑮ MLBはやや投手寄り補正
+    expect(OtherLeagueEngine.hitAdj['MLB'], lessThan(0.01));
+
+    // ⑰・⑱ 新規試合・連続記録の分類
+    expect(ScoutReport.classifyHonor('2026年5月10日 1試合5安打6打点'), '試合記録');
+    expect(ScoutReport.classifyHonor('2026年6月1日 6者連続奪三振'), '試合記録');
+    expect(ScoutReport.classifyHonor('2026年6月1日 イマキュレートイニング（3者連続3球三振）'), '試合記録');
+    expect(ScoutReport.classifyHonor('2026年7月1日 12試合連続無失点'), '連続試合記録');
+    expect(ScoutReport.classifyHonor('2026年7月1日 開幕から18イニング連続無失点'), '連続試合記録');
+    expect(ScoutReport.classifyHonor('2026年11月1日 2軍首位打者（.335）'), 'タイトル');
+
+    // ⑥・⑫ 戦力外リスト＆コーチ配置転換
+    SharedPreferences.setMockInitialValues({});
+    final db = AppDatabase(NativeDatabase.memory());
+    final app = AppState(db);
+    while (!app.loaded) {
+      await Future.delayed(const Duration(milliseconds: 10));
+    }
+    final my = app.teams.first;
+    app.myTeamId = my.id;
+    app.currentDate = DateTime(app.startYear, 10, 5);
+    expect(app.canEditReleaseList, isTrue);
+    final targetP = my.players.firstWhere((p) => !p.isPartner);
+    app.toggleReleaseList(targetP.id);
+    expect(app.releaseList, contains(targetP.id));
+    app.toggleReleaseList(targetP.id);
+    expect(app.releaseList, isNot(contains(targetP.id)));
+
+    final c1 = app.staffOf(my)['打撃'];
+    final c2 = app.staffOf(my)['2軍打撃'];
+    if (c1 != null && c2 != null) {
+      app.reassignCoach(my, c2, '打撃');
+      expect(c2.role, '打撃');
+      expect(c1.role, '2軍打撃');
+    }
+    await db.close();
   });
 }
 

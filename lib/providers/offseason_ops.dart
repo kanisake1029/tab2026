@@ -1819,7 +1819,8 @@ extension OffseasonOps on AppState {
   }
 
   void midSeasonMove(Player p, Team from, Team to) {
-    if (seasonFinished || from.id == to.id) return;
+    // シーズン中（開幕後〜10月）の移籍のみ球団併記（東/横）を行う。オフシーズン移籍は対象外
+    if (seasonFinished || from.id == to.id || isBeforeOpeningDay(currentDate) || currentDate.month >= 11) return;
     if (p.seasonStats.games + p.farmStats.games == 0 && p.seasonTeams.isEmpty) return;
     // 前の球団での分（スコアラーの球団別の成績）：今季成績から、その球団に来たときの分を引いたもの
     final ps = seasonPortion(p), pf = seasonPortion(p, farm: true);

@@ -139,7 +139,7 @@ class MatchSimulator {
   /// 内野ゴロの送球エラーの起きやすさ（(1 − 送球/100) × これ）
   /// フェア・ファウルを打球の通り道で決める（false なら打ち出しの向き）
   static bool foulByPath = true;
-  static double throwErrorBase = 0.18; // NPB の失策（1球団1試合あたり約0.5）に合わせた値
+  static double throwErrorBase = 0.07; // NPB の失策（GGクラス年3〜8、平均10〜15）に合わせた値
   /// 外野フライの落球の起きやすさ（(1 − 捕球/100) × これ）
   static double dropErrorBase = 0.02;
 
@@ -2008,7 +2008,7 @@ class MatchSimulator {
                  bool isThrowError = false;
                  if (closest.penaltyTimer > 0) {
                     double errorRate = 1.0 - (closest.player.throwAccuracy / 100.0);
-                    if (_rand.nextDouble() < errorRate * 2.0 * (s.weather.wetPlay ? 1.15 : 1.0)) isThrowError = true; // 小雨はボールが滑る
+                    if (_rand.nextDouble() < errorRate * 0.35 * (s.weather.wetPlay ? 1.15 : 1.0)) isThrowError = true; // 小雨はボールが滑る
                  }
                  if (isThrowError) {
                     po = errorAdvance();

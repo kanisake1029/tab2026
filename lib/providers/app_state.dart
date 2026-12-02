@@ -252,6 +252,37 @@ class AppState extends ChangeNotifier {
     updateAndSave();
   }
 
+  /// コーチの配置転換（例：3軍打撃⇔1軍打撃）。単一枠に現任がいる場合は元の役職と入れ替える
+  void reassignCoach(Team t, Coach c, String newRole) {
+    if (c.teamId != t.id || c.role == newRole) return;
+    final oldRole = c.role;
+    if (!CoachEngine.multiRole(newRole)) {
+      final existing = coaches.where((x) => x.teamId == t.id && x.role == newRole && x.id != c.id).firstOrNull;
+      if (existing != null) {
+        existing.role = oldRole;
+      }
+    }
+    c.role = newRole;
+    _staffCache.clear();
+    _thirdCache.clear();
+    updateAndSave();
+  }
+
+  /// 10月1日〜戦力外リスト（オフシーズンへボタンで一括戦力外になる自球団選手ID）
+  List<String> releaseList = [];
+  bool get canEditReleaseList => currentDate.month >= 10 && !seasonFinished;
+
+  void toggleReleaseList(String playerId) {
+    if (releaseList.contains(playerId)) {
+      releaseList.remove(playerId);
+    } else {
+      final p = myTeam?.players.where((x) => x.id == playerId).firstOrNull;
+      if (p == null || p.isPartner) return;
+      releaseList.add(playerId);
+    }
+    updateAndSave();
+  }
+
   /// 球団の年度ごとの成績（終わったシーズン。古い順）：(年度, 記録の JSON)
   Future<List<(int, Map<String, dynamic>)>> teamHistory(String teamId) async {
     final rows = await (db.select(db.seasonRecords)..where((t) => t.refId.equals(teamId) & t.kind.equals('team'))).get();
@@ -1855,6 +1886,19 @@ class AppState extends ChangeNotifier {
     _recordMyCareer(year, ranks, records, champion?.id);
     _processService();
     _cpuReleases(year);
+    // 10/1〜登録していた「戦力外リスト」の自球団選手を一括戦力外通告
+    if (releaseList.isNotEmpty && myTeam != null) {
+      final my = myTeam!;
+      final targets = my.players.where((p) => releaseList.contains(p.id) && !p.isPartner).toList();
+      final names = <String>[];
+      for (final p in targets) {
+        if (releasePlayer(p) == null) names.add(p.registeredName);
+      }
+      if (names.isNotEmpty) {
+        _addNews(['戦力外リスト一括通告：${names.join('・')}（計${names.length}人）に戦力外通告を行いました']);
+      }
+      releaseList.clear();
+    }
     final changed = _managerChanges(ranks, year);
     if (ronin) _roninOffers(ranks, changed);
     final fin = _financeSeasonEnd(ranks, year);
@@ -2011,6 +2055,17 @@ class AppState extends ChangeNotifier {
         _applyStartYear(p);
       }
       if (t.roster1G.isNotEmpty) t.refreshActive26();
+    }
+    for (final fa in freeAgents) {
+      final p = fa.player;
+      p.openStats = PlayerStats();
+      p.seasonStats = PlayerStats();
+      p.farmStats = PlayerStats();
+      p.thirdStats = PlayerStats();
+      p.seasonTeams = [];
+      p.seasonSplits = [];
+      p.seasonParts = [];
+      p.partBase = {};
     }
     _generateSchedule(keepDate: true);
     if (!keepDate) {

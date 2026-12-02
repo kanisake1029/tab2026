@@ -12,7 +12,7 @@ class Spec {
   static double eyA = 0.0060, eyK = 0.0024; // 目標の上下オフセット
   static double sigEyBase = 0.0285, sigExBase = 0.038; // ミート70→.260 / 75→.275 / 80→.300 / 85→.330 / 90→.345 に合う芯ブレ基準
   static double ctrlBase = 0.65; // 仕様書 1.8°
-  static double thrBase = 2.4; // 仕様書 3.5°
+  static double thrBase = 1.35; // 仕様書 3.5°（GGクラスが年40失策にならないようNPB実測の悪送球率へ調整）
   static double ofDepth = 1.0; // 外野の定位置の深さの倍率（仕様書 1.0）
   static double umpEdge = 0.97; // 審判のゾーンの端（ゾーンの何割の所で五分五分になるか。1＝画面の枠の線）
   static double stealBias = -0.20; // 盗塁の時間の勝負の調整（成功率 約70%）
@@ -58,7 +58,7 @@ class Spec {
   static double throwAngleSigma(int acc) => thrBase * (1 - 0.0085 * acc);
 
   /// ファンブルの確率（捕球。BaseError は仕様書に値がないので 0.10 とする）
-  static double baseError = 0.10;
+  static double baseError = 0.065;
   static double fumble(int fld) => baseError * m.pow((1 - 0.009 * fld).clamp(0.0, 1.0), 2);
 
   /// ファンブルしたときの拾い直し（秒）

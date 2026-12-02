@@ -42,8 +42,8 @@ class DraftEngine {
   static List<Prospect> generate(int year, Random r) {
     final out = <Prospect>[];
     var n = 0;
-    // 本指名：高校40・大学45・社会人25・独立10。上位ほど目玉
-    final mainCats = [...List.filled(40, '高校'), ...List.filled(45, '大学'), ...List.filled(25, '社会人'), ...List.filled(10, '独立')]..shuffle(r);
+    // 本指名：高校46・大学48・社会人20・独立6（実ドラフト比率に合わせる）。上位ほど目玉
+    final mainCats = [...List.filled(46, '高校'), ...List.filled(48, '大学'), ...List.filled(20, '社会人'), ...List.filled(6, '独立')]..shuffle(r);
     for (var i = 0; i < mainCount; i++) {
       final tier = i < 12 ? 2 : (i < 40 ? 1 : 0); // 目玉12人・上位28人・その他
       out.add(_make(r, year, 'D${year}_${n++}', mainCats[i], tier: tier, ikusei: false));
@@ -53,7 +53,7 @@ class DraftEngine {
       final c = out.where((x) => !x.player.isPitcher && x.category != '独立' && x.category != '社会人').take(40).toList();
       if (c.isNotEmpty) makeTwoWay(c[r.nextInt(c.length)].player, r);
     }
-    final ikCats = [...List.filled(45, '高校'), ...List.filled(30, '大学'), ...List.filled(35, '独立')]..shuffle(r);
+    final ikCats = [...List.filled(50, '高校'), ...List.filled(36, '大学'), ...List.filled(12, '社会人'), ...List.filled(12, '独立')]..shuffle(r);
     for (var i = 0; i < ikuseiCount; i++) {
       out.add(_make(r, year, 'D${year}_${n++}', ikCats[i], tier: -1, ikusei: true));
     }
@@ -138,10 +138,12 @@ class DraftEngine {
     p.faService = 0;
     p.uniformNumber = 0;
     p.draftType = cat == '高校' ? 'A' : 'B';
-    // 才能・向上心（隠し。スカウトが見抜く）。上位の評価の候補ほど才能が高め。高校生はばらつきが大きい
-    final tMean = 50.0 + (tier == 2 ? 14 : (tier == 1 ? 7 : (tier == -1 ? -6 : 0))) + (room - 10) * 0.6;
-    p.talent = (tMean + _g(r) * (cat == '高校' ? 16 : 12)).round().clamp(1, 100);
-    p.ambition = (50 + _g(r) * 17).round().clamp(1, 100);
+    // 才能・向上心（隠し。スカウトが見抜く）。高卒・大卒は高水準、独立は控えめに設定（実ドラフトの活躍比率に合わせる）
+    final catTalentAdj = switch (cat) { '高校' => 12.0, '大学' => 10.0, '社会人' => 3.0, _ => -10.0 };
+    final catAmbBase = switch (cat) { '高校' => 64.0, '大学' => 62.0, '社会人' => 56.0, _ => 45.0 };
+    final tMean = 52.0 + catTalentAdj + (tier == 2 ? 12 : (tier == 1 ? 6 : (tier == -1 ? -6 : 0))) + (room - 10) * 0.4;
+    p.talent = (tMean + _g(r) * (cat == '高校' ? 15 : 11)).round().clamp(1, 100);
+    p.ambition = (catAmbBase + _g(r) * 14).round().clamp(1, 100);
     final school = switch (cat) {
       '高校' => '${_places[r.nextInt(_places.length)]}高',
       '大学' => '${_places[r.nextInt(_places.length)]}大',

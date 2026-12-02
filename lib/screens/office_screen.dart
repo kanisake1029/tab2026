@@ -316,6 +316,39 @@ class CoachTab extends StatelessWidget {
           }
         }
 
+        Future<void> reassign() async {
+          if (c == null) return;
+          final allRoles = [...CoachEngine.roles1G, ...CoachEngine.roles2G, ...CoachEngine.roles3G];
+          final staffNow = app.staffOf(team);
+          final pickedRole = await showModalBottomSheet<String>(
+            context: context,
+            showDragHandle: true,
+            builder: (ctx) => ListView(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text('${c.name}（現：${_roleName(role)}）の配置転換先を選択（単一枠は現任と入れ替え）', style: const TextStyle(fontSize: 12, color: _sub)),
+              ),
+              for (final r in allRoles)
+                if (r != role)
+                  ListTile(
+                    dense: true,
+                    title: Text(_roleName(r)),
+                    subtitle: Text(
+                      CoachEngine.multiRole(r)
+                          ? '3軍（複数可・現${app.staffListOf(team, r).length}人）'
+                          : (staffNow[r] == null ? '空席' : '現在：${staffNow[r]!.name}（入れ替え）'),
+                      style: const TextStyle(fontSize: 11, color: _sub),
+                    ),
+                    onTap: () => Navigator.pop(ctx, r),
+                  ),
+            ]),
+          );
+          if (pickedRole != null) {
+            app.reassignCoach(team, c, pickedRole);
+            onChanged();
+          }
+        }
+
         Widget icon(IconData i, VoidCallback on, String tip) => InkWell(
               onTap: on,
               child: Tooltip(message: tip, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2), child: Icon(i, size: 14, color: Colors.white))),
@@ -326,6 +359,7 @@ class CoachTab extends StatelessWidget {
           padding: const EdgeInsets.only(left: 5),
           child: Row(children: [
             Expanded(child: Text(_roleName(role), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Colors.white))),
+            if (c != null && mode == StaffViewMode.coaches) icon(Icons.sync_alt, reassign, '配置転換'),
             if (c != null) icon(Icons.swap_horiz, pick, '交代'),
             if (onRelease != null) icon(Icons.close, onRelease, '外す'),
           ]),

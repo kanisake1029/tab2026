@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import '../engine/coach_engine.dart';
 import '../engine/other_league_engine.dart';
@@ -5,9 +6,12 @@ import '../engine/transfer_engine.dart';
 import '../models/amateur.dart';
 import '../models/player.dart';
 import '../providers/app_state.dart';
+import '../utils/app_theme.dart';
+import '../utils/grade_utils.dart';
 import '../utils/salary_utils.dart';
 import '../widgets/contract_offer_sheet.dart';
 import '../widgets/player_detail_dialog.dart';
+import 'reinforce_screens.dart';
 
 const _sub = Color(0xFF78716C);
 const _ink = Color(0xFF1C1917);
@@ -23,6 +27,7 @@ class ContractScreen extends StatefulWidget {
 
 class _ContractScreenState extends State<ContractScreen> {
   static bool _ikusei = false;
+  int _section = 0; // 0: 契約更改・再契約, 1: 戦力外リスト（10/1〜）
   AppState get app => widget.app;
 
   void _toast(String s) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
@@ -155,8 +160,65 @@ class _ContractScreenState extends State<ContractScreen> {
     final total = my.players.fold<int>(0, (a, p) => a + p.salary);
     return Scaffold(
       backgroundColor: const Color(0xFFF5F5F4),
-      appBar: AppBar(title: const Text('契約更改')),
+      appBar: AppBar(
+        title: const Text('契約更改・戦力外・再契約'),
+        actions: [
+          TextButton.icon(
+            icon: const Icon(Icons.badge_outlined, size: 18),
+            label: const Text('支配下・育成管理', style: TextStyle(fontSize: 12)),
+            onPressed: () async {
+              await Navigator.push(context, MaterialPageRoute(builder: (_) => RosterManageScreen(app: app)));
+              if (mounted) setState(() {});
+            },
+          ),
+        ],
+      ),
       body: ListView(padding: const EdgeInsets.fromLTRB(12, 10, 12, 24), children: [
+        SegmentedButton<int>(
+          segments: [
+            const ButtonSegment(value: 0, label: Text('契約更改・再契約')),
+            ButtonSegment(value: 1, label: Text('戦力外リスト${app.releaseList.isNotEmpty ? '(${app.releaseList.length})' : ''}')),
+          ],
+          selected: {_section},
+          showSelectedIcon: false,
+          onSelectionChanged: (v) => setState(() => _section = v.first),
+        ),
+        const SizedBox(height: 8),
+        if (_section == 1) ...[
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+            child: Text(
+              app.canEditReleaseList
+                  ? '10月1日〜シーズン終了まで「戦力外リスト」を編成できます。リストに登録した選手は、ホームの「オフシーズンへ」ボタンを押した瞬間に一括で戦力外通告されます（現在 ${app.releaseList.length}人登録中）。'
+                  : '戦力外リストの編集は10月1日〜シーズン終了まで行えます（オフシーズン中の戦力外通告・育成再契約は「契約更改・再契約」または右上の「支配下・育成管理」から即時実行できます）。',
+              style: const TextStyle(fontSize: 12, color: _sub, height: 1.5),
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final p in (my.players.where((x) => !x.isPartner).toList()..sort((a, b) => a.ovr.compareTo(b.ovr))))
+            Card(
+              margin: const EdgeInsets.only(bottom: 5),
+              color: app.releaseList.contains(p.id) ? const Color(0xFFFEF2F2) : Colors.white,
+              child: CheckboxListTile(
+                dense: true,
+                value: app.releaseList.contains(p.id),
+                onChanged: app.canEditReleaseList
+                    ? (_) {
+                        app.toggleReleaseList(p.id);
+                        setState(() {});
+                      }
+                    : null,
+                title: Text('${p.registeredName}（${p.isPitcher ? '投手' : p.mainPosition}・${p.age}歳・OVR${p.ovr}${p.ikusei ? '・育成' : ''}）',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
+                subtitle: Text('${formatSalary(p.salary)}　${_statsLine(p)}', style: const TextStyle(fontSize: 11, color: _sub)),
+                secondary: IconButton(
+                  icon: const Icon(Icons.person_search_outlined, size: 18),
+                  onPressed: () => showPlayerDetail(context, app, p, allowActions: false),
+                ),
+              ),
+            ),
+        ] else ...[
         Container(
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
@@ -227,6 +289,7 @@ class _ContractScreenState extends State<ContractScreen> {
         if (doneList.isNotEmpty) ...[
           _sectionHeader('更改済み・対象外', doneList.length, const Color(0xFF475569)),
           for (final p in doneList) _playerCard(p, isPending: false),
+        ],
         ],
       ]),
     );
@@ -339,7 +402,7 @@ class _ContractScreenState extends State<ContractScreen> {
       ) ==
       true;
 
-  /// 転任の役職を選ぶ
+  /// 転任の役職を選ぶ（転向時の予想コーチ・スカウト能力プレビュー付き）
   Future<void> _role(BuildContext sheet, Player p, {required bool coach}) async {
     final roles = coach
         ? [...CoachEngine.roles1G, ...CoachEngine.roles2G, ...CoachEngine.roles3G]
@@ -348,12 +411,38 @@ class _ContractScreenState extends State<ContractScreen> {
             for (final rg in amRegions) '${CoachEngine.regionScoutPrefix}$rg',
             for (final l in OtherLeagueEngine.leagues.values) '${CoachEngine.overseasScoutPrefix}${l.id}',
           ];
+    final preview = TransferEngine.obFromPlayer(p, app.myTeamId, Random(p.id.hashCode ^ 0xC0AC));
+    final previewKeys = coach
+        ? (p.isPitcher
+            ? const ['球速球威', '制球', 'スタミナ', '変化球', '人望', '育成眼']
+            : const ['打撃', '守備', '走塁', '人望', '育成眼'])
+        : const ['スカウト眼力', '人望', '育成眼'];
     String label(String r) => r.startsWith(CoachEngine.overseasScoutPrefix) ? '海外スカウト（${OtherLeagueEngine.leagues[r.substring(CoachEngine.overseasScoutPrefix.length)]?.name}）' : (coach && !r.startsWith('2軍') && !r.startsWith('3軍') ? '$rコーチ' : r);
     final role = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (c) => ListView(children: [
-        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: Text('${p.registeredName}を${coach ? 'コーチ' : 'スカウト'}に（今その役職の人は外れます。3軍コーチ・スカウトは人数に空きがあれば加わります）', style: const TextStyle(fontSize: 12, color: _sub))),
+        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 6), child: Text('${p.registeredName}を${coach ? 'コーチ' : 'スカウト'}に（今その役職の人は外れます。3軍コーチ・スカウトは人数に空きがあれば加わります）', style: const TextStyle(fontSize: 12, color: _sub))),
+        Container(
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(color: const Color(0xFFF8FAFC), borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFFE2E8F0))),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('転向時の予想能力（タイプ：${preview.type}）', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: _ink)),
+            const SizedBox(height: 6),
+            Wrap(spacing: 10, runSpacing: 4, children: [
+              for (final k in previewKeys)
+                Builder(builder: (_) {
+                  final v = preview.expected[k] ?? 50;
+                  final g = GradeUtils.getGrade(v);
+                  return Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text('$k ', style: const TextStyle(fontSize: 11, color: _sub)),
+                    Text('$g$v', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: AppTheme.getGradeColor(g))),
+                  ]);
+                }),
+            ]),
+          ]),
+        ),
         for (final r in roles) ListTile(dense: true, title: Text(label(r)), onTap: () => Navigator.pop(c, r)),
       ]),
     );

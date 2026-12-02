@@ -266,7 +266,13 @@ extension SaveOps on AppState {
     await _loadAmateur(); // アマチュア球界（なければ作る）
     if (await _backfillPastHonorsV1(kv, dirtyKv)) needSave = true;
     if (_standardizeTrajectoryV1(kv, dirtyKv)) needSave = true;
+    if (kv['releaseList'] != null) {
+      try {
+        releaseList = List<String>.from(jsonDecode(kv['releaseList']!) as List);
+      } catch (_) {}
+    }
     if (await _repairAbroadNpbOverlapV1(kv, dirtyKv)) needSave = true;
+    if (await _repairRecordsAndHonorsV2(kv, dirtyKv)) needSave = true;
     if (kv['fieldGenV1'] != '1') {
       var n = 0;
       for (final p in [...teams.expand((t) => t.players), ...freeAgents.map((f) => f.player)]) {
@@ -635,6 +641,7 @@ extension SaveOps on AppState {
       'monthlyMvps': jsonEncode(monthlyMvps),
       'monthSnap': jsonEncode(monthSnap),
       'retirees': jsonEncode(retirees),
+      'releaseList': jsonEncode(releaseList),
       'draftBook': jsonEncode({for (final e in draftBook.entries) '${e.key}': e.value}),
       'myCareer': jsonEncode(myCareer),
       'bodyV2': '1',

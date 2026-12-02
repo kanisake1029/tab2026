@@ -167,10 +167,13 @@ extension OtherOps on AppState {
     for (final t in w.teams) {
       for (final p in t.players) {
         if (p.nationality != '海外' || w.fromNpb.containsKey(p.id)) continue;
-        if (mainLg.contains(t.leagueId) && p.age >= 24 && p.age <= 34 && (t.leagueId != 'MLB' || (p.ovr < 76 && r.nextDouble() < 0.5))) {
-          mains.add((t, p, p.ovr + _g(r) * 3));
+        if (mainLg.contains(t.leagueId) && p.age >= 24 && p.age <= 34 && (t.leagueId != 'MLB' || (p.ovr < 76 && r.nextDouble() < 0.55))) {
+          final perfBonus = p.isPitcher
+              ? (p.seasonStats.inningsPitched >= 90 ? (3.5 - p.seasonStats.era).clamp(-3.0, 5.0) * 1.5 : 0.0)
+              : (p.seasonStats.atBats >= 100 ? (p.seasonStats.ops - 0.750).clamp(-0.2, 0.35) * 20.0 : 0.0);
+          mains.add((t, p, p.ovr + perfBonus + _g(r) * 7));
         }
-        if (youngLg.contains(t.leagueId) && p.age <= 23) youngs.add((t, p, p.talent + p.ovr * 0.5 + _g(r) * 6));
+        if (youngLg.contains(t.leagueId) && p.age <= 23) youngs.add((t, p, p.talent + p.ovr * 0.5 + _g(r) * 9));
       }
     }
     mains.sort((a, b) => b.$3.compareTo(a.$3));

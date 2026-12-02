@@ -67,6 +67,7 @@ extension ChronicleOps on AppState {
           : switch (fa?.reason) {
               '戦力外' => ('戦力外通告を受けて退団', '戦力外通告を受けて${t.name}を退団。'),
               '育成満了' => ('育成契約が満了して退団', '育成契約が満了して${t.name}を退団。'),
+              '契約満了' => ('契約満了のため自由契約', '契約満了により${t.name}を自由契約。'),
               'FA 未契約' => ('FA 宣言後、契約できずに退団', 'FA 宣言後、契約できずに${t.name}を退団。'),
               _ when p.nationality == '海外' => ('退団（帰国）', '${t.name}を退団（帰国）。'),
               _ => ('退団', '${t.name}を退団。'),
@@ -165,6 +166,10 @@ extension ChronicleOps on AppState {
       }
       return ('自由契約から${ik ? '育成契約で' : ''}入団', '自由契約から${t.name}に${ik ? '育成契約で' : ''}入団。');
     }
+    if (last.contains('再契約') || last.contains('契約更新')) {
+      final ik = last.contains('育成');
+      return ('${ik ? '育成' : ''}再契約', '${t.name}と${ik ? '育成' : ''}再契約。');
+    }
     if (last.contains('日本球界復帰')) {
       return ('日本球界復帰で入団', '日本球界復帰で${t.name}に入団。');
     }
@@ -183,7 +188,11 @@ extension ChronicleOps on AppState {
       final tr = m.group(4) ?? '';
       return ('$ikドラフト$r位$trで入団', '$y年$ikドラフト$r位$trで${t.name}へ入団。（FA${p.faNeed}年）');
     }
-    if (p.nationality == '海外') return ('来日して入団', '来日して${t.name}に入団。');
+    if (p.nationality == '海外') {
+      final alreadyInNpb = p.moves.length >= 2 || p.proYears > 1;
+      if (alreadyInNpb) return ('入団', '${t.name}に入団。');
+      return ('来日して入団', '来日して${t.name}に入団。');
+    }
     return ('入団', '${t.name}に入団。');
   }
 

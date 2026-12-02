@@ -261,16 +261,22 @@ class AwardsEngine {
       return _batRuns(p.seasonStats, lgWoba) + (_posAdj[pos] ?? 0) * games / 156;
     }
 
-    Map<String, dynamic> vote(String key, List<(Player, Team)> pool, double Function(Player) score, {double sigma = 4, String? prevId, int pick = 1, Map<String, dynamic>? prevBlock}) {
+    Map<String, dynamic> vote(String key, List<(Player, Team)> pool, double Function(Player) score, {double sigma = 8.5, String? prevId, int pick = 1, Map<String, dynamic>? prevBlock}) {
       if (pool.isEmpty) return {'winners': [], 'ranking': []};
       final votes = <String, int>{};
       final prevIds = <String>{if (prevId != null) prevId};
       final base = {for (final (p, t) in pool) p.id: score(p) + teamBonus(t)};
+      double gauss() {
+        final u1 = (1.0 - rnd.nextDouble()).clamp(1e-9, 1.0);
+        return sqrt(-2.0 * log(u1)) * cos(2.0 * pi * rnd.nextDouble());
+      }
       for (var r = 0; r < reporters; r++) {
+        // 記者ごとの視点の違い（5%は地元・個人推し枠で揺らぎを大きめにし、圧倒的MVP以外での安易な満票を防ぐ）
+        final repScale = r % 20 == 0 ? 2.2 : 1.0;
         final s = <String, double>{};
         base.forEach((id, v) {
-          final n = (rnd.nextDouble() + rnd.nextDouble() + rnd.nextDouble() - 1.5) * sigma * 1.4;
-          s[id] = v + n + (prevIds.contains(id) ? sigma * 0.6 : 0);
+          final n = gauss() * sigma * repScale;
+          s[id] = v + n + (prevIds.contains(id) ? sigma * 0.35 : 0);
         });
         final top = s.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
         for (final e in top.take(pick)) {
@@ -299,15 +305,33 @@ class AwardsEngine {
 
     // ---- MVP・新人王 ----
     final mvpPool = [...hitters.where((e) => e.$1.seasonStats.plateAppearances >= qPa * 0.7), ...pitchers.where((e) => e.$1.seasonStats.inningsPitched >= qIp * 3 * 0.7 || e.$1.seasonStats.saves >= 25 || e.$1.seasonStats.holds >= 30)];
-    final mvp = vote('mvp', mvpPool, (p) => valueOf(p) + (ranks[members.firstWhere((e) => e.$1 == p).$2.id] == 1 ? 6 : 0), sigma: 6);
+    final mvp = vote('mvp', mvpPool, (p) => valueOf(p) + (ranks[members.firstWhere((e) => e.$1 == p).$2.id] == 1 ? 6 : 0), sigma: 10.5);
     final rookies = [...hitters, ...pitchers].where((e) => isRookieEligible(
           e.$1,
           proYearsOverride: proYearsMap?[e.$1.id],
           priorCareer: priorCareers?[e.$1.id],
           seasonYear: year,
         )).toList();
-    final rookiePool = rookies.where((e) => e.$1.seasonStats.plateAppearances >= 150 || e.$1.seasonStats.inningsPitched >= 120 || e.$1.seasonStats.games >= 30).toList();
-    final rookie = vote('rookie', rookiePool, (p) => valueOf(p), sigma: 4);
+    // 新人王はNPB準拠資格に加え、1軍で十分な出場実績（野手200打席or75試合、投手60回or30登板でH+S10以上等）を要求
+    var rookiePool = rookies.where((e) {
+      final s = e.$1.seasonStats;
+      if (e.$1.isPitcher) {
+        return s.inningsPitched >= 180 || (s.apps >= 30 && (s.saves + s.holds >= 10 || s.inningsPitched >= 90));
+      }
+      return s.plateAppearances >= 200 || s.games >= 75;
+    }).toList();
+    if (rookiePool.isEmpty) {
+      rookiePool = rookies.where((e) {
+        final s = e.$1.seasonStats;
+        return e.$1.isPitcher ? (s.inningsPitched >= 90 || s.apps >= 20) : s.plateAppearances >= 120;
+      }).toList();
+    }
+    double rookieScore(Player p) {
+      final s = p.seasonStats;
+      final vol = p.isPitcher ? (s.inningsPitched / 60.0 + s.apps * 0.12) : (s.plateAppearances / 55.0);
+      return valueOf(p) + vol;
+    }
+    final rookie = vote('rookie', rookiePool, rookieScore, sigma: 8.5);
 
     // ---- ベストナイン ----
     final b9 = <Map<String, dynamic>>[];
@@ -326,7 +350,7 @@ class AwardsEngine {
     }
     for (final pos in ['投', '捕', '一', '二', '三', '遊', '外', 'DH']) {
       final pool = eligible(pos);
-      final res = vote('b9_$pos', pool, (p) => valueOf(p, asPos: pos), sigma: 4, prevId: prevWinner('b9', pos), pick: pos == '外' ? 3 : 1);
+      final res = vote('b9_$pos', pool, (p) => valueOf(p, asPos: pos), sigma: 9.0, prevId: prevWinner('b9', pos), pick: pos == '外' ? 3 : 1);
       b9.add({'pos': pos, ...res});
     }
 
@@ -360,9 +384,9 @@ class AwardsEngine {
           final f = {'一': p.field1B, '二': p.field2B, '三': p.field3B, '遊': p.fieldSS}[pos]!;
           apt = f + p.catchSkill * 0.4 + p.throwAccuracy * 0.3 + (pos == '遊' || pos == '三' ? p.arm * 0.3 : p.arm * 0.1);
         }
-        return apt / 3 + (outsPerGame(p, pos) - avg) * 12;
+        return apt / 3 + (outsPerGame(p, pos) - avg) * 12 - p.seasonStats.errors * 0.8;
       }
-      final res = vote('gg_$pos', pool, def, sigma: 3, prevId: prevWinner('gg', pos), pick: pos == '外' ? 3 : 1);
+      final res = vote('gg_$pos', pool, def, sigma: 7.5, prevId: prevWinner('gg', pos), pick: pos == '外' ? 3 : 1);
       gg.add({'pos': pos, ...res});
     }
 

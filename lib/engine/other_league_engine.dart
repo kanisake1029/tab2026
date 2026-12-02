@@ -35,8 +35,8 @@ class OtherLeagueEngine {
     (const OLeague(id: 'JP6', name: '日本海リーグ', group: '日本独立', level: '日本独立', mean: 42, ageLo: 19, ageHi: 30, games: 120, startM: 3, startD: 22, endM: 9, endD: 30, divisions: ['']), [3]),
   ];
 
-  /// リーグの打率の水準を合わせる補正（MLB ≒ .250、KBO ≒ .265、CPBL ≒ .270、メキシカン ≒ .285）
-  static const hitAdj = {'MLB': 0.015, 'AAA': 0.022, 'AA': 0.02, 'A': 0.018, 'KBO': 0.048, 'CPBL': 0.04, 'MEX': 0.012, 'ME': 0.05, 'AUS': 0.05, 'JP1': 0.0, 'JP2': 0.0, 'JP3': 0.0, 'JP4': 0.0, 'JP5': 0.0, 'JP6': 0.0};
+  /// リーグの打率の水準を合わせる補正（MLB ≒ .240・やや投高、KBO ≒ .265、CPBL ≒ .270、メキシカン ≒ .285）
+  static const hitAdj = {'MLB': 0.002, 'AAA': 0.022, 'AA': 0.02, 'A': 0.018, 'KBO': 0.048, 'CPBL': 0.04, 'MEX': 0.012, 'ME': 0.05, 'AUS': 0.05, 'JP1': 0.0, 'JP2': 0.0, 'JP3': 0.0, 'JP4': 0.0, 'JP5': 0.0, 'JP6': 0.0};
 
   /// リーグごとの出身国の割合（日本独立は '日本' が日本人）
   static const _usMix = [('アメリカ', 66), ('ドミニカ', 16), ('キューバ', 5), ('メキシコ', 5), ('オーストラリア', 3), ('韓国', 2), ('台湾', 2), ('チェコ', 1)];
@@ -281,10 +281,14 @@ class OtherLeagueEngine {
   /// 海外の選手の才能・向上心：MLB・3A はやや高め、2A・1A・アジア・豪州などは「素質はあるが、まだ伸び切っていない」選手が多い（若いほど高い）
   static void setPotential(Player p, OLeague lg, Random r) {
     final raw = growMult(lg.id) < 0.8;
-    final indie = lg.group == '米独立' || lg.group == '日本独立';
+    final jpIndie = lg.group == '日本独立';
+    final usIndie = lg.group == '米独立';
     final young = (25 - p.age).clamp(-6, 8);
-    p.talent = ((indie ? 64 : (raw ? 62 : 57)) + young * 1.2 + _g(r) * (raw ? 13 : 10)).round().clamp(20, 99);
-    p.ambition = ((indie ? 64 : (raw ? 60 : 56)) + _g(r) * 13).round().clamp(20, 99);
+    // 日本独立リーグの才能・向上心は高卒・大卒より抑えめに（実ドラフトの活躍比率に合わせる）
+    final tBase = jpIndie ? 48 : (usIndie ? 60 : (raw ? 60 : 57));
+    final aBase = jpIndie ? 48 : (usIndie ? 60 : (raw ? 58 : 56));
+    p.talent = (tBase + young * (jpIndie ? 0.6 : 1.2) + _g(r) * (raw ? 12 : 10)).round().clamp(20, 99);
+    p.ambition = (aBase + _g(r) * 12).round().clamp(20, 99);
   }
 
   static double _g(Random r) => sqrt(-2 * log(1 - r.nextDouble())) * cos(2 * pi * r.nextDouble());

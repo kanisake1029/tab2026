@@ -220,26 +220,44 @@ extension AmateurOps on AppState {
                 if (!ow.fromNpb.containsKey(p.id) && p.nationality == '海外' && !foreignWatch.contains(p.id) && foreignWantPos.contains(p.mainPosition))
                   (ot, p),
           ]..shuffle(r);
-          for (final (ot, p) in wantCands.take(max(2, (n * 1.2).round()))) {
-            if (r.nextDouble() < min(0.9, q * 1.8) && foreignWatch.add(p.id)) {
+          for (final (ot, p) in wantCands.take(max(4, (n * 2.0).round()))) {
+            if (r.nextDouble() < min(0.95, q * 2.0) && foreignWatch.add(p.id)) {
               mineNew.add('${p.registeredName}（${lg.name}・${ot.short}）');
             }
           }
         }
         final lts = [...allLgTeams]..shuffle(r);
-        for (final ot in lts.take(n.round())) {
+        final visitCount = indie ? max(1, (n * 0.6).round()) : max(4, (n * 1.6).round());
+        final effQ = indie ? (q * 0.22).clamp(0.05, 0.25) : min(0.92, q * 1.45);
+        final curIndieCount = indie ? prospects.where((pr) => pr.category == '独立').length : 0;
+        var addedIndie = 0;
+        for (final ot in lts.take(visitCount)) {
           for (final p in ot.players) {
-            if (ow.fromNpb.containsKey(p.id) || r.nextDouble() >= q) continue;
+            if (ow.fromNpb.containsKey(p.id) || r.nextDouble() >= effQ) continue;
             if (indie) {
-              if (p.nationality == '海外' || p.draftYear > 0 || p.age > 29) continue;
+              // 独立リーグからのドラフト候補が多すぎないよう年間上限（約22人）と一定水準を設ける
+              if (curIndieCount + addedIndie >= 22) continue;
+              if (p.nationality == '海外' || p.draftYear > 0 || p.age > 29 || p.ovr < 45) continue;
               final pr = _indieProspect(p, ot, aw!.year);
               if (pr.knownBy.add(t.id)) {
                 aw.indie.putIfAbsent(p.id, () => {}).add(t.id);
+                addedIndie++;
                 if (t.id == myTeamId) mineNew.add('${p.lastName}（${ot.name}）');
               }
             } else if (t.id == myTeamId && p.nationality == '海外' && foreignWatch.add(p.id)) {
               mineNew.add('${p.registeredName}（${lg.name}・${ot.short}）');
             }
+          }
+        }
+        // 海外調査リストが膨らみすぎたら、高齢・低評価の古い候補を少し整理して顔ぶれを循環させる
+        if (!indie && t.id == myTeamId && foreignWatch.length > 220) {
+          final byId = {for (final ot in ow.teams) for (final p in ot.players) p.id: p};
+          final removable = foreignWatch.where((id) {
+            final p = byId[id];
+            return p == null || p.age >= 35 || p.ovr < 52;
+          }).toList();
+          for (final id in removable.take(foreignWatch.length - 180)) {
+            foreignWatch.remove(id);
           }
         }
       }
