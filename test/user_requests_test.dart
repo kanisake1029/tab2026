@@ -2909,6 +2909,67 @@ void main() {
     }
     await db.close();
   });
+
+  test('過去シーズンの年間表彰（awards_YYYY）と選手表彰（honors）が一括再計算される', () async {
+    SharedPreferences.setMockInitialValues({});
+    final db = AppDatabase(NativeDatabase.memory());
+    final app = AppState(db);
+    while (!app.loaded) {
+      await Future.delayed(const Duration(milliseconds: 10));
+    }
+    final my = app.teams.first;
+    final p1 = my.players.firstWhere((x) => !x.isPitcher && !x.ikusei);
+    final p2 = my.players.firstWhere((x) => !x.isPitcher && !x.ikusei && x.id != p1.id);
+    // p1: 2025年に2軍首位打者＋1軍タイトル、古い誤った「新人王」と試合日付き「プロ初安打」を持つ
+    p1.honors = ['2025年4月1日 プロ初安打', '2025年11月1日 新人王'];
+    p1.proYears = 8; // 新人王資格なし
+    final s2025 = PlayerStats(games: 140, atBats: 520, hits: 182, homeRuns: 38, rbi: 110);
+    final f2025 = PlayerStats(games: 80, atBats: 280, hits: 105, homeRuns: 12, rbi: 45);
+    final s2025b = PlayerStats(games: 130, atBats: 460, hits: 130, homeRuns: 20, rbi: 65);
+    await db.saveRecords(2025, [
+      SeasonRecordsCompanion.insert(
+        season: 2025,
+        kind: 'team',
+        refId: my.id,
+        teamId: my.id,
+        json: '{"name":"${my.name}","league":"${my.league}","wins":80,"losses":60,"draws":3}',
+      ),
+      SeasonRecordsCompanion.insert(
+        season: 2025,
+        kind: 'player',
+        refId: p1.id,
+        teamId: my.id,
+        json: '{"name":"${p1.registeredName}","pos":"${p1.mainPosition}","stats":${_json(s2025.toJson())},"farm":${_json(f2025.toJson())}}',
+      ),
+      SeasonRecordsCompanion.insert(
+        season: 2025,
+        kind: 'player',
+        refId: p2.id,
+        teamId: my.id,
+        json: '{"name":"${p2.registeredName}","pos":"${p2.mainPosition}","stats":${_json(s2025b.toJson())},"farm":{}}',
+      ),
+    ]);
+    await db.setKv('awards_2025', '{"year":2025,"champion":"${my.id}","leagues":{}}');
+    await app.saveData();
+    await db.setKv('recomputePastAwardsV1', '0');
+
+    final app2 = AppState(db);
+    while (!app2.loaded) {
+      await Future.delayed(const Duration(milliseconds: 10));
+    }
+    final rp1 = app2.teams.expand((t) => t.players).firstWhere((x) => x.id == p1.id);
+    // 試合日付き記録は保持される
+    expect(rp1.honors.any((h) => h.contains('2025年4月1日 プロ初安打')), isTrue);
+    // 資格なしの古い「新人王」は除去される
+    expect(rp1.honors.any((h) => h.contains('2025年') && h.contains('新人王')), isFalse);
+    // 再計算された1軍タイトル・2軍タイトルが反映され、awards_2025 も更新されている
+    expect(rp1.honors.any((h) => h.contains('2025年') && h.contains('本塁打王')), isTrue);
+    expect(rp1.honors.any((h) => h.contains('2025年') && h.contains('2軍首位打者')), isTrue);
+    final updatedAw = await db.getKv('awards_2025');
+    expect(updatedAw, isNotNull);
+    expect(updatedAw!, contains('farmTitles'));
+    await db.close();
+  });
 }
 
 String _json(Map<String, dynamic> m) =>

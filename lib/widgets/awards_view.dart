@@ -92,6 +92,7 @@ class _SeasonAwardsBodyState extends State<SeasonAwardsBody> {
     final all = <Player>[
       for (final t in app.teams) ...t.players,
       for (final fa in app.freeAgents) fa.player,
+      ...?app.otherWorld?.allPlayers,
     ];
     if (id != null && id.isNotEmpty) {
       final byId = all.where((p) => p.id == id).firstOrNull;
@@ -456,6 +457,16 @@ class _SeasonAwardsBodyState extends State<SeasonAwardsBody> {
               icon: Icons.groups, accent: const Color(0xFF6B21A8), trailing: const Text('得票数／300', style: TextStyle(fontSize: 11, color: awardsSub))),
           awardCard('ゴールデングラブ賞', [_posList(L['gg'] as List?, kind: 'gg')],
               icon: Icons.shield, accent: const Color(0xFF854D0E), trailing: const Text('得票数／300', style: TextStyle(fontSize: 11, color: awardsSub))),
+          if ((L['farmTitles'] as List? ?? const []).isNotEmpty)
+            awardCard('2軍タイトル', [
+              for (final t in (L['farmTitles'] as List))
+                _titleRow(
+                  '${t['title']}',
+                  t['winners'],
+                  '${t['value']}',
+                  kind: '${t['title']}'.contains('防御率') || '${t['title']}'.contains('勝') || '${t['title']}'.contains('奪三振') || '${t['title']}'.contains('セーブ') ? 'pitTitle' : 'batTitle',
+                ),
+            ], icon: Icons.workspace_premium, accent: const Color(0xFF0F766E)),
         ],
       ]),
     );

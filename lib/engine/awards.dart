@@ -390,6 +390,26 @@ class AwardsEngine {
       gg.add({'pos': pos, ...res});
     }
 
+    // ---- 2軍タイトル ----
+    final farmTitles = <Map<String, dynamic>>[];
+    void farmLeader(String title, List<(Player, Team)> list, num Function(PlayerStats) v, String Function(num) fmt, {bool asc = false}) {
+      if (list.isEmpty) return;
+      final best = list.map((e) => v(e.$1.farmStats)).reduce(asc ? min : max);
+      if (!asc && best <= 0) return;
+      final ws = [for (final (p, t) in list) if (v(p.farmStats) == best) _who(p, t)];
+      farmTitles.add({'title': title, 'value': fmt(best), 'winners': ws});
+    }
+    final fPa = max(1, (g * 2.0).floor());
+    final fOuts = max(3, (g * 2.0).floor() * 3);
+    farmLeader('2軍首位打者', hitters.where((e) => e.$1.farmStats.plateAppearances >= fPa && e.$1.farmStats.atBats > 0).toList(), (s) => s.battingAverage, (v) => _rate(v.toDouble()));
+    farmLeader('2軍本塁打王', hitters, (s) => s.homeRuns, (v) => '$v本');
+    farmLeader('2軍打点王', hitters, (s) => s.rbi, (v) => '$v打点');
+    farmLeader('2軍盗塁王', hitters, (s) => s.stolenBases, (v) => '$v盗塁');
+    farmLeader('2軍最優秀防御率', pitchers.where((e) => e.$1.farmStats.inningsPitched >= fOuts).toList(), (s) => s.era, (v) => v.toDouble().toStringAsFixed(2), asc: true);
+    farmLeader('2軍最多勝', pitchers, (s) => s.wins, (v) => '$v勝');
+    farmLeader('2軍最多奪三振', pitchers, (s) => s.pitcherStrikeouts, (v) => '$v奪三振');
+    farmLeader('2軍最多セーブ', pitchers, (s) => s.saves, (v) => '$vセーブ');
+
     return {
       'pennant': ranks.entries.firstWhere((e) => e.value == 1).key,
       'games': g,
@@ -397,6 +417,7 @@ class AwardsEngine {
       'qualifiedIp': qIp,
       'titles': titles,
       'leaders': leaders,
+      'farmTitles': farmTitles,
       'mvp': mvp,
       'rookie': rookie,
       'b9': b9,

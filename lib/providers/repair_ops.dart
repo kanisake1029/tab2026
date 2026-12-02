@@ -2189,4 +2189,342 @@ extension RepairOps on AppState {
     debugPrint('RECORDS & HONORS REPAIR V2: changed=$changed');
     return changed;
   }
+
+  /// 過去シーズンの年間表彰（awards_YYYY）と選手の表彰（honors）を最新ルールで一括再計算する（1回限り）
+  ///  - 新人王（NPB準拠＋出場実績要件）、投票の多様性（MVP/新人王/B9/GG）、GG失策反映、2軍タイトルを過去年度へ反映
+  ///  - 試合日付きの記録（プロ初・通算・1試合・連続試合・月間MVP・交流戦等）は保持しつつ、年間表彰・タイトル行だけを差し替える
+  Future<bool> _recomputePastAwardsV1(Map<String, String> kv, Map<String, String> dirtyKv) async {
+    const kKey = 'recomputePastAwardsV1';
+    if (kv[kKey] == '1') return false;
+    kv[kKey] = '1';
+    dirtyKv[kKey] = '1';
+
+    final years = <int>[];
+    for (final k in kv.keys) {
+      final m = RegExp(r'^awards_(\d{4})$').firstMatch(k);
+      if (m != null) years.add(int.parse(m.group(1)!));
+    }
+    years.sort();
+    if (years.isEmpty) return false;
+
+    final allPlayers = <String, Player>{
+      for (final t in teams)
+        for (final p in t.players) p.id: p,
+      for (final fa in freeAgents) fa.player.id: fa.player,
+      for (final p in otherWorld?.allPlayers ?? const <Player>[]) p.id: p,
+    };
+    final retireeById = <String, Map<String, dynamic>>{
+      for (final r in retirees)
+        if (r['id'] != null) '${r['id']}': r,
+    };
+
+    final allRecRows = await db.select(db.seasonRecords).get();
+    final playerRecByYear = <int, List<SeasonRecord>>{};
+    final teamRecByYear = <int, List<SeasonRecord>>{};
+    for (final r in allRecRows) {
+      if (r.kind == 'player') {
+        playerRecByYear.putIfAbsent(r.season, () => []).add(r);
+      } else if (r.kind == 'team') {
+        teamRecByYear.putIfAbsent(r.season, () => []).add(r);
+      }
+    }
+
+    PlayerStats sumStatsFromYear(String pid, int fromYear) {
+      final sum = PlayerStats();
+      for (final entry in playerRecByYear.entries) {
+        if (entry.key < fromYear) continue;
+        for (final r in entry.value) {
+          if (r.refId != pid) continue;
+          final j = jsonDecode(r.json) as Map<String, dynamic>;
+          if (j['stats'] is Map) sum.add(PlayerStats.fromJson(Map<String, dynamic>.from(j['stats'] as Map)));
+          if (j['splits'] is List) {
+            for (final sp in j['splits'] as List) {
+              if (sp is Map && sp['stats'] is Map) {
+                sum.add(PlayerStats.fromJson(Map<String, dynamic>.from(sp['stats'] as Map)));
+              }
+            }
+          }
+        }
+      }
+      return sum;
+    }
+
+    PlayerStats subtractStats(PlayerStats total, PlayerStats sub) {
+      int pos(int a, int b) => a > b ? a - b : 0;
+      return PlayerStats(
+        games: pos(total.games, sub.games),
+        atBats: pos(total.atBats, sub.atBats),
+        hits: pos(total.hits, sub.hits),
+        homeRuns: pos(total.homeRuns, sub.homeRuns),
+        rbi: pos(total.rbi, sub.rbi),
+        walks: pos(total.walks, sub.walks),
+        strikeouts: pos(total.strikeouts, sub.strikeouts),
+        stolenBases: pos(total.stolenBases, sub.stolenBases),
+        doubles: pos(total.doubles, sub.doubles),
+        triples: pos(total.triples, sub.triples),
+        sacFlies: pos(total.sacFlies, sub.sacFlies),
+        hitsAllowed: pos(total.hitsAllowed, sub.hitsAllowed),
+        hrAllowed: pos(total.hrAllowed, sub.hrAllowed),
+        inningsPitched: pos(total.inningsPitched, sub.inningsPitched),
+        earnedRuns: pos(total.earnedRuns, sub.earnedRuns),
+        pitcherStrikeouts: pos(total.pitcherStrikeouts, sub.pitcherStrikeouts),
+        pitcherWalks: pos(total.pitcherWalks, sub.pitcherWalks),
+        wins: pos(total.wins, sub.wins),
+        losses: pos(total.losses, sub.losses),
+        saves: pos(total.saves, sub.saves),
+        holds: pos(total.holds, sub.holds),
+        hbp: pos(total.hbp, sub.hbp),
+        pitchApps: pos(total.pitchApps, sub.pitchApps),
+        starts: pos(total.starts, sub.starts),
+      );
+    }
+
+    // 年間表彰・タイトル行かどうかの判定（試合日付きの記録・月間MVP・交流戦・シーズン節目・連続記録は残す）
+    const awardPrefixes = [
+      'MVP', '新人王', '沢村賞', 'カムバック賞', 'ベストナイン', 'ゴールデングラブ',
+      '首位打者', '本塁打王', '打点王', '盗塁王', '最多安打', '最高出塁率',
+      '最優秀防御率', '最多勝利', '最多勝', '最多奪三振', '最高勝率', '最多セーブ', '最優秀中継ぎ',
+      '最多二塁打', '最多三塁打', '最多四球', '最高長打率', '最高OPS', '最多三振', '最多登板',
+      '2軍首位打者', '2軍本塁打王', '2軍打点王', '2軍盗塁王', '2軍最優秀防御率', '2軍最多勝', '2軍最多奪三振', '2軍最多セーブ',
+    ];
+    bool isRecomputedSeasonAward(String h, int year) {
+      if (!h.startsWith('${year}年')) return false;
+      final body = h.replaceFirst(RegExp(r'^\d{4}年(?:\d+月\d+日)?\s*'), '').trim();
+      if (body.contains('月間MVP') || body.contains('交流戦') || body.contains('シリーズMVP') || body.contains('球宴')) return false;
+      return awardPrefixes.any((p) => body == p || body.startsWith('$p（') || body.startsWith('$p '));
+    }
+
+    List<String>? honorsListOf(String pid) {
+      final p = allPlayers[pid];
+      if (p != null) return p.honors;
+      final r = retireeById[pid];
+      if (r != null) {
+        final l = r['honors'];
+        if (l is List<String>) return l;
+        final conv = List<String>.from(l as List? ?? const []);
+        r['honors'] = conv;
+        return conv;
+      }
+      return null;
+    }
+
+    Map<String, dynamic>? prevComputedAwards;
+    var updatedYears = 0;
+
+    for (final y in years) {
+      final rawAw = kv['awards_$y'];
+      if (rawAw == null) continue;
+      final oldAw = jsonDecode(rawAw) as Map<String, dynamic>;
+      final pRows = playerRecByYear[y] ?? const <SeasonRecord>[];
+      if (pRows.isEmpty) {
+        prevComputedAwards = oldAw;
+        continue;
+      }
+
+      // その年のチーム・選手スナップショットを seasonRecords から再構築
+      final tInfo = <String, Map<String, dynamic>>{};
+      for (final tr in (teamRecByYear[y] ?? const <SeasonRecord>[])) {
+        tInfo[tr.teamId] = jsonDecode(tr.json) as Map<String, dynamic>;
+      }
+      final snapTeams = <Team>[];
+      final snapByTeam = <String, Team>{};
+      for (final t in leagueTeams) {
+        final ti = tInfo[t.id];
+        final clone = Team(
+          id: t.id,
+          name: '${ti?['name'] ?? t.name}',
+          shortName: t.shortName,
+          league: '${ti?['league'] ?? t.league}',
+          players: [],
+          wins: (ti?['wins'] as num?)?.toInt() ?? 0,
+          losses: (ti?['losses'] as num?)?.toInt() ?? 0,
+          draws: (ti?['draws'] as num?)?.toInt() ?? 0,
+        );
+        snapTeams.add(clone);
+        snapByTeam[t.id] = clone;
+      }
+
+      final priorCareersY = <String, PlayerStats>{};
+      final proYearsY = <String, int>{};
+      for (final r in pRows) {
+        final stTeam = snapByTeam[r.teamId];
+        if (stTeam == null) continue;
+        final j = jsonDecode(r.json) as Map<String, dynamic>;
+        final stats = j['stats'] is Map ? PlayerStats.fromJson(Map<String, dynamic>.from(j['stats'] as Map)) : PlayerStats();
+        if (j['splits'] is List) {
+          for (final sp in j['splits'] as List) {
+            if (sp is Map && sp['stats'] is Map) {
+              stats.add(PlayerStats.fromJson(Map<String, dynamic>.from(sp['stats'] as Map)));
+            }
+          }
+        }
+        final farm = j['farm'] is Map ? PlayerStats.fromJson(Map<String, dynamic>.from(j['farm'] as Map)) : PlayerStats();
+        final orig = allPlayers[r.refId];
+        final ret = retireeById[r.refId];
+        final Player snapP;
+        if (orig != null) {
+          snapP = Player.fromJson(orig.toJson());
+          snapP.seasonStats = stats;
+          snapP.farmStats = farm;
+          final pyAtY = orig.proYears - (startYear - y);
+          proYearsY[r.refId] = pyAtY;
+          priorCareersY[r.refId] = subtractStats(orig.career, sumStatsFromYear(r.refId, y));
+        } else {
+          final isPit = ret != null ? (ret['pitcher'] == true) : ('${j['pos'] ?? ''}' == '投手');
+          final retCareer = ret != null && ret['career'] is Map ? PlayerStats.fromJson(Map<String, dynamic>.from(ret['career'] as Map)) : PlayerStats();
+          final retYear = (ret?['year'] as num?)?.toInt() ?? y;
+          final retPro = (ret?['proYears'] as num?)?.toInt() ?? 1;
+          snapP = Player(
+            id: r.refId,
+            lastName: '${j['name'] ?? ''}',
+            isPitcher: isPit,
+            mainPos: '${j['pos'] ?? (isPit ? '投手' : '外野手')}',
+            age: (j['age'] as num?)?.toInt() ?? 25,
+            proYears: retPro - (retYear - y),
+            draftInfo: '${ret?['draftInfo'] ?? ''}',
+            honors: List<String>.from(ret?['honors'] as List? ?? const []),
+          )
+            ..seasonStats = stats
+            ..farmStats = farm;
+          proYearsY[r.refId] = snapP.proYears;
+          priorCareersY[r.refId] = subtractStats(retCareer, sumStatsFromYear(r.refId, y));
+        }
+        stTeam.players.add(snapP);
+      }
+
+      // 前年成績（カムバック賞用）
+      final prevStatsY = <String, Map<String, dynamic>>{};
+      for (final pr in (playerRecByYear[y - 1] ?? const <SeasonRecord>[])) {
+        final pj = jsonDecode(pr.json) as Map<String, dynamic>;
+        if (pj['stats'] is Map) prevStatsY[pr.refId] = Map<String, dynamic>.from(pj['stats'] as Map);
+      }
+
+      final mRows = await db.loadMatchRows(y);
+      final yearMatches = <Match>[
+        for (final r in mRows.where((r) => r.idx < AppState.farmIdxBase))
+          Match.fromJson(jsonDecode(r.json) as Map<String, dynamic>),
+      ];
+
+      final recomputed = AwardsEngine.compute(
+        year: y,
+        teams: snapTeams,
+        matches: yearMatches,
+        previous: prevComputedAwards,
+        prevStats: prevStatsY,
+        series: List<Map<String, dynamic>>.from((oldAw['series'] as List? ?? const []).whereType<Map>().map((m) => Map<String, dynamic>.from(m))),
+        allStarMvps: List<String>.from(oldAw['allStarMvp'] as List? ?? const []),
+        allStarGames: List<Map<String, dynamic>>.from((oldAw['allStarGames'] as List? ?? const []).whereType<Map>().map((m) => Map<String, dynamic>.from(m))),
+        championId: oldAw['champion'] as String?,
+        priorCareers: priorCareersY,
+        proYearsMap: proYearsY,
+      );
+
+      final encoded = jsonEncode(recomputed);
+      kv['awards_$y'] = encoded;
+      dirtyKv['awards_$y'] = encoded;
+      prevComputedAwards = recomputed;
+      updatedYears++;
+
+      // 既存の年間表彰・タイトル行（year == y）を全選手・引退選手から除去し、再計算結果を付与
+      for (final p in allPlayers.values) {
+        p.honors.removeWhere((h) => isRecomputedSeasonAward(h, y));
+      }
+      for (final r in retireeById.values) {
+        final hs = honorsListOf('${r['id']}');
+        hs?.removeWhere((h) => isRecomputedSeasonAward(h, y));
+      }
+
+      final day = '${y}年11月1日';
+      void addAw(String pid, String label) {
+        final hs = honorsListOf(pid);
+        if (hs == null) return;
+        final entry = '$day $label';
+        if (!hs.contains(entry)) hs.add(entry);
+      }
+      void give(dynamic winners, String label) {
+        if (winners is! List) return;
+        for (final w in winners) {
+          if (w is Map && w['id'] != null) addAw('${w['id']}', label);
+        }
+      }
+      void giveBlock(dynamic block, String label) {
+        if (block is! Map || block['none'] == true) return;
+        if (block['winners'] is List) {
+          give(block['winners'], label);
+        } else if (block['id'] != null) {
+          addAw('${block['id']}', label);
+        }
+      }
+      final leagues = recomputed['leagues'];
+      if (leagues is Map) {
+        for (final lgEntry in leagues.values) {
+          if (lgEntry is! Map) continue;
+          for (final tt in (lgEntry['titles'] as List? ?? const [])) {
+            if (tt is Map) give(tt['winners'], '${tt['title']}');
+          }
+          for (final ld in (lgEntry['leaders'] as List? ?? const [])) {
+            if (ld is Map) give(ld['winners'], '${ld['title']}');
+          }
+          for (final ft in (lgEntry['farmTitles'] as List? ?? const [])) {
+            if (ft is Map) give(ft['winners'], '${ft['title']}（${ft['value']}）');
+          }
+          if (lgEntry['mvp'] is Map) give(lgEntry['mvp']['winners'], 'MVP');
+          if (lgEntry['rookie'] is Map) give(lgEntry['rookie']['winners'], '新人王');
+          for (final b in (lgEntry['b9'] as List? ?? const [])) {
+            if (b is Map) give(b['winners'], 'ベストナイン（${b['pos']}）');
+          }
+          for (final g in (lgEntry['gg'] as List? ?? const [])) {
+            if (g is Map) give(g['winners'], 'ゴールデングラブ（${g['pos']}）');
+          }
+        }
+      }
+      giveBlock(recomputed['sawamura'], '沢村賞');
+      giveBlock(recomputed['comeback'], 'カムバック賞');
+
+      // タイトル2〜3位・タイトル外2〜3位も再付与
+      String fmtRate(double v) => v.toStringAsFixed(3).replaceFirst(RegExp(r'^0'), '');
+      for (final lg in const ['CL', 'PL']) {
+        final lgTeams = snapTeams.where((t) => t.league == lg).toList();
+        if (lgTeams.isEmpty) continue;
+        final maxG = max(1, lgTeams.map((t) => t.wins + t.losses + t.draws).fold(0, max));
+        final qPa = max(1, (maxG * 3.1).floor());
+        final qOuts = max(3, maxG * 3);
+        final batters = [for (final t in lgTeams) for (final p in t.players) if (!p.isPitcher || p.twoWay) p];
+        final pitchers = [for (final t in lgTeams) for (final p in t.players) if (p.isPitcher || p.twoWay) p];
+        void rank23(List<(Player, num, String)> list, String title, {bool asc = false}) {
+          if (list.isEmpty) return;
+          list.sort((a, b) => asc ? a.$2.compareTo(b.$2) : b.$2.compareTo(a.$2));
+          var rank = 1;
+          for (var i = 0; i < list.length; i++) {
+            if (i > 0 && list[i].$2 != list[i - 1].$2) rank = i + 1;
+            if (rank > 3) break;
+            if (rank == 1) continue;
+            addAw(list[i].$1.id, '$title ${rank}位（${list[i].$3}）');
+          }
+        }
+        rank23([for (final p in batters) if (p.seasonStats.plateAppearances >= qPa && p.seasonStats.atBats > 0) (p, p.seasonStats.battingAverage, fmtRate(p.seasonStats.battingAverage))], '首位打者');
+        rank23([for (final p in batters) if (p.seasonStats.homeRuns > 0) (p, p.seasonStats.homeRuns, '${p.seasonStats.homeRuns}本')], '本塁打王');
+        rank23([for (final p in batters) if (p.seasonStats.rbi > 0) (p, p.seasonStats.rbi, '${p.seasonStats.rbi}打点')], '打点王');
+        rank23([for (final p in batters) if (p.seasonStats.stolenBases > 0) (p, p.seasonStats.stolenBases, '${p.seasonStats.stolenBases}盗塁')], '盗塁王');
+        rank23([for (final p in batters) if (p.seasonStats.hits > 0) (p, p.seasonStats.hits, '${p.seasonStats.hits}安打')], '最多安打');
+        rank23([for (final p in batters) if (p.seasonStats.plateAppearances >= qPa) (p, p.seasonStats.obp, fmtRate(p.seasonStats.obp))], '最高出塁率');
+        rank23([for (final p in pitchers) if (p.seasonStats.inningsPitched >= qOuts) (p, p.seasonStats.era, p.seasonStats.era.toStringAsFixed(2))], '最優秀防御率', asc: true);
+        rank23([for (final p in pitchers) if (p.seasonStats.wins > 0) (p, p.seasonStats.wins, '${p.seasonStats.wins}勝')], '最多勝');
+        rank23([for (final p in pitchers) if (p.seasonStats.pitcherStrikeouts > 0) (p, p.seasonStats.pitcherStrikeouts, '${p.seasonStats.pitcherStrikeouts}奪三振')], '最多奪三振');
+        rank23([for (final p in pitchers) if (p.seasonStats.wins >= 13 && (p.seasonStats.wins + p.seasonStats.losses) > 0) (p, p.seasonStats.wins / (p.seasonStats.wins + p.seasonStats.losses), fmtRate(p.seasonStats.wins / (p.seasonStats.wins + p.seasonStats.losses)))], '最高勝率');
+        rank23([for (final p in pitchers) if (p.seasonStats.saves > 0) (p, p.seasonStats.saves, '${p.seasonStats.saves}S')], '最多セーブ');
+        rank23([for (final p in pitchers) if (p.seasonStats.holds > 0) (p, p.seasonStats.holds, '${p.seasonStats.holds}H')], '最優秀中継ぎ');
+        rank23([for (final p in batters) if (p.seasonStats.doubles > 0) (p, p.seasonStats.doubles, '${p.seasonStats.doubles}二塁打')], '最多二塁打');
+        rank23([for (final p in batters) if (p.seasonStats.triples > 0) (p, p.seasonStats.triples, '${p.seasonStats.triples}三塁打')], '最多三塁打');
+        rank23([for (final p in batters) if (p.seasonStats.walks > 0) (p, p.seasonStats.walks, '${p.seasonStats.walks}四球')], '最多四球');
+        rank23([for (final p in batters) if (p.seasonStats.plateAppearances >= qPa && p.seasonStats.atBats > 0) (p, p.seasonStats.slg, fmtRate(p.seasonStats.slg))], '最高長打率');
+        rank23([for (final p in batters) if (p.seasonStats.plateAppearances >= qPa && p.seasonStats.atBats > 0) (p, p.seasonStats.ops, fmtRate(p.seasonStats.ops))], '最高OPS');
+        rank23([for (final p in batters) if (p.seasonStats.strikeouts > 0) (p, p.seasonStats.strikeouts, '${p.seasonStats.strikeouts}三振')], '最多三振');
+        rank23([for (final p in pitchers) if (p.seasonStats.apps > 0) (p, p.seasonStats.apps, '${p.seasonStats.apps}登板')], '最多登板');
+      }
+    }
+
+    debugPrint('RECOMPUTE PAST AWARDS V1: years=$updatedYears');
+    return updatedYears > 0;
+  }
 }

@@ -273,6 +273,7 @@ extension SaveOps on AppState {
     }
     if (await _repairAbroadNpbOverlapV1(kv, dirtyKv)) needSave = true;
     if (await _repairRecordsAndHonorsV2(kv, dirtyKv)) needSave = true;
+    if (await _recomputePastAwardsV1(kv, dirtyKv)) needSave = true;
     if (kv['fieldGenV1'] != '1') {
       var n = 0;
       for (final p in [...teams.expand((t) => t.players), ...freeAgents.map((f) => f.player)]) {
