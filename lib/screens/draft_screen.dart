@@ -25,7 +25,7 @@ const _line = Color(0xFFE2E8F0);
 const _navy = Color(0xFF0B1626);
 const _lime = Color(0xFFC6F24E);
 
-class _DraftScreenState extends State<DraftScreen> {
+class _DraftScreenState extends State<DraftScreen> with SingleTickerProviderStateMixin {
   late final DraftSession s = widget.appState.createDraftSession();
   Prospect? _sel;
   String _pos = '高校'; // 経歴の区分（高校・大学・社会人・独立）。中は守備位置ごと
@@ -38,6 +38,14 @@ class _DraftScreenState extends State<DraftScreen> {
   /// ビジョンで見ている巡（null は最新の巡）
   String? _visionRound;
   Timer? _ticker;
+  /// スマホの2つのタブ（0 候補・1 ビジョン）。ビジョンの発表が自球団の番まで来たら候補へ、指名したらビジョンへ移る
+  late final TabController _tabs = TabController(length: 2, vsync: this);
+  bool _wide = false;
+
+  /// 自球団が選ぶ番か（1位・補償の巡の入札、本指名・育成の指名）
+  bool get _myMove => s.myFirstPending || s.myCompPending || ((s.stage == 'main' || s.stage == 'ikusei') && s.myTurn);
+  /// ビジョンの発表が、いまの指名まで追いついたか
+  bool get _caughtUp => _shown >= s.picks.length;
 
   AppState get app => widget.appState;
   String get my => app.myTeamId;
@@ -69,13 +77,27 @@ class _DraftScreenState extends State<DraftScreen> {
   void _startTicker() {
     _ticker?.cancel();
     _ticker = Timer.periodic(Duration(milliseconds: (1300 / _visionSpeed).round()), (_) {
-      if (mounted && _shown < s.picks.length) setState(() => _shown++);
+      if (!mounted) return;
+      if (_shown < s.picks.length) setState(() => _shown++);
+      _followTurn();
     });
+  }
+
+  /// 発表が自球団の番まで来たら、候補のタブへ
+  void _followTurn() {
+    if (_wide || !_caughtUp || !_myMove || _tabs.index == 0 || _tabs.indexIsChanging) return;
+    _tabs.animateTo(0);
+  }
+
+  /// 自球団が指名・入札したら、ビジョンのタブで発表を見る
+  void _toVision() {
+    if (!_wide && _tabs.index != 1) _tabs.animateTo(1);
   }
 
   @override
   void dispose() {
     _ticker?.cancel();
+    _tabs.dispose();
     super.dispose();
   }
 
@@ -100,6 +122,7 @@ class _DraftScreenState extends State<DraftScreen> {
     if (p == null) return;
     final entries = s.bidFirst(p);
     setState(() => _sel = null);
+    _toVision();
     final mine = entries.where((e) => e.bidders.contains(my)).firstOrNull;
     final lots = entries.where((e) => e.bidders.length > 1).toList();
     if (mine != null && mine.bidders.length > 1 && mounted) {
@@ -155,6 +178,7 @@ class _DraftScreenState extends State<DraftScreen> {
   Future<void> _bidComp({bool skip = false}) async {
     final label = s.compLabel;
     final lots = s.bidComp(skip ? null : Map.of(_compBids));
+    _toVision();
     setState(() {
       _compBids.clear();
       _sel = null;
@@ -208,17 +232,20 @@ class _DraftScreenState extends State<DraftScreen> {
     s.pick(p);
     _sel = null;
     _after();
+    _toVision();
   }
 
   void _pass() {
     if (!s.myTurn) return;
     s.pass();
     _after();
+    _toVision();
   }
 
   void _auto() {
     s.runAll();
     setState(() => _sel = null);
+    _toVision();
   }
 
   /// やり直す：ここまでの指名を捨てて会議を閉じる（確定するまではセーブに反映していない）。もう一度開けば、同じ候補で最初から
@@ -280,6 +307,7 @@ class _DraftScreenState extends State<DraftScreen> {
         appBar: AppBar(title: Text('${s.year}年 ドラフト会議'), automaticallyImplyLeading: s.stage == 'done' || (s.stage == 'first' && s.lotteries.isEmpty)),
         body: LayoutBuilder(builder: (context, c) {
           final wide = c.maxWidth >= 900;
+          _wide = wide;
           final head = _header(team == null ? '' : teamShort(team), slots);
           if (wide) {
             return Column(children: [
@@ -294,15 +322,12 @@ class _DraftScreenState extends State<DraftScreen> {
               _actions(),
             ]);
           }
-          return DefaultTabController(
-            length: 2,
-            child: Column(children: [
-              head,
-              const Material(color: Colors.white, child: TabBar(labelColor: _ink, tabs: [Tab(text: '候補'), Tab(text: 'ビジョン')])),
-              Expanded(child: TabBarView(children: [_candidates(), _vision()])),
-              _actions(),
-            ]),
-          );
+          return Column(children: [
+            head,
+            Material(color: Colors.white, child: TabBar(controller: _tabs, labelColor: _ink, tabs: const [Tab(text: '候補'), Tab(text: 'ビジョン')])),
+            Expanded(child: TabBarView(controller: _tabs, children: [_candidates(), _vision()])),
+            _actions(),
+          ]);
         }),
       ),
     );
@@ -363,15 +388,16 @@ class _DraftScreenState extends State<DraftScreen> {
     final shown = s.picks.take(_shown.clamp(0, s.picks.length)).toList();
     final rounds = <String>[];
     for (final pk in shown) {
-      if (!rounds.contains(pk.label)) rounds.add(pk.label);
+      if (!rounds.contains(pk.roundLabel)) rounds.add(pk.roundLabel);
     }
     final last = shown.isEmpty ? null : shown.last;
-    final round = (_visionRound != null && rounds.contains(_visionRound)) ? _visionRound! : (last?.label ?? '1位');
+    final round = (_visionRound != null && rounds.contains(_visionRound)) ? _visionRound! : (last?.roundLabel ?? '1位');
     final teams = s.waiver.reversed.toList();
     final year = s.year;
     Widget cell(String tid) {
       final team = app.teamById(tid);
-      final pk = shown.where((x) => x.label == round && x.teamId == tid).toList();
+      // 譲渡された指名権は、元の球団の枠に（指名した球団の名前を添える）
+      final pk = shown.where((x) => x.roundLabel == round && x.slotTeamId == tid).toList();
       final isLast = last != null && pk.contains(last);
       final color = team == null ? _sub : teamColor(app.teams, team);
       return Container(
@@ -391,6 +417,8 @@ class _DraftScreenState extends State<DraftScreen> {
           for (final x in pk) ...[
             Text(x.prospect.player.listName.replaceAll(' ', '　'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: _ink, letterSpacing: 1)),
             Text('${draftPosOf(x.prospect)}・${x.prospect.school}${x.lottery ? '（抽選）' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 8.5, color: _sub)),
+            if (x.traded)
+              Text('→ ${_short(x.teamId)}（譲渡）', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: x.teamId == my ? const Color(0xFFB45309) : _sub)),
           ],
         ]),
       );
@@ -410,20 +438,21 @@ class _DraftScreenState extends State<DraftScreen> {
             const SizedBox(height: 8),
             LayoutBuilder(builder: (context, c) {
               final cols = c.maxWidth >= 640 ? 4 : 3;
-              return GridView.count(
-                crossAxisCount: cols,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                childAspectRatio: c.maxWidth / cols / 62,
-                children: [for (final t in teams) cell(t)],
-              );
+              return Column(children: [
+                for (var i = 0; i < teams.length; i += cols)
+                  IntrinsicHeight(
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      for (var j = i; j < i + cols; j++) Expanded(child: j < teams.length ? cell(teams[j]) : const SizedBox()),
+                    ]),
+                  ),
+              ]);
             }),
           ]),
         ),
         const SizedBox(height: 8),
         // 発表の読み上げ・巡の切り替え
         if (last != null)
-          Text('${_short(last.teamId)}　第${last.label.replaceAll('位', '')}巡選択希望選手　${last.prospect.player.listName}　${draftPosOf(last.prospect)}　${last.prospect.school}',
+          Text('${_short(last.teamId)}${last.traded ? '（${_short(last.slotTeamId)}から譲渡）' : ''}　第${last.roundLabel.replaceAll('位', '')}巡選択希望選手　${last.prospect.player.listName}　${draftPosOf(last.prospect)}　${last.prospect.school}',
               style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: _ink)),
         Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
           for (final r in rounds)
@@ -462,6 +491,10 @@ class _DraftScreenState extends State<DraftScreen> {
     if (s.stage == 'done') {
       buttons.add(TextButton(onPressed: _redo, child: const Text('やり直す')));
       buttons.add(FilledButton.icon(onPressed: _finish, icon: const Icon(Icons.check), label: const Text('結果を確定する')));
+    } else if (_myMove && !_caughtUp) {
+      buttons.add(Text('ビジョンで発表中…（${s.picks.length - _shown}件）', style: const TextStyle(color: _sub, fontSize: 12.5)));
+      buttons.add(TextButton(onPressed: () => setState(() => _shown = s.picks.length), child: const Text('発表を飛ばす')));
+      buttons.add(TextButton(onPressed: _auto, child: const Text('残りをおまかせ')));
     } else {
       if (s.stage == 'first' && s.myFirstPending) {
         buttons.add(FilledButton(onPressed: _sel == null ? null : _bid, child: Text(_sel == null ? '候補を選んでください' : '${_sel!.player.lastName}を1位で入札')));

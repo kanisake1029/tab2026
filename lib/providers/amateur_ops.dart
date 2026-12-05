@@ -138,6 +138,38 @@ extension AmateurOps on AppState {
           }),
       ];
 
+  /// 今年の大学の原石を、いまの数の決め方（AmateurScout.hiddenMean）まで増やし、その地区にスカウトがいる球団に見つけさせる
+  ///  （原石の数の決め方を変えた年に、ドラフトの前に一度だけ使う）。増えた候補の数を返す
+  int topUpUniversityProspects() {
+    final w = amWorld;
+    if (w == null) return 0;
+    final nets = _scoutNets();
+    final r = Random(w.year * 131 + 7);
+    var added = 0;
+    for (final t in w.teams.where((t) => t.kind == '大学')) {
+      final before = t.hid;
+      t.hid = -1;
+      final hid = AmateurScout.hiddenOf(w, t);
+      if (before > hid) t.hid = before;
+      while (t.gen < t.hid) {
+        final ap = AmateurScout.discover(w, t, r);
+        w.players.add(ap);
+        for (final net in nets) {
+          final eyes = net.regionEyes[t.region] ?? const <int>[];
+          if (eyes.isEmpty) continue;
+          // 春から秋まで回った分：眼力が高いほど見つけている
+          final eye = eyes.reduce(max);
+          if (r.nextDouble() < (0.55 + eye / 250).clamp(0.3, 0.95)) ap.foundBy.add(net.teamId);
+        }
+        if (ap.foundBy.isEmpty) continue;
+        _prospectOf(ap).knownBy.addAll(ap.foundBy);
+        added++;
+      }
+    }
+    _amForceSave = true;
+    return added;
+  }
+
   /// 以前の方式の候補で今年のドラフトをする年（その年は発掘をしない）
   bool get _legacyDraftYear => prospects.any((p) => p.knownBy.isEmpty && p.player.origin.isEmpty && p.year == (amWorld?.year ?? -1));
 
@@ -147,6 +179,7 @@ extension AmateurOps on AppState {
     final ex = prospects.where((p) => p.id == ap.id).firstOrNull;
     if (ex != null) return ex;
     final t = w.team(ap.teamId)!;
+    if (prospectWithdrawn.contains(ap.id)) return Prospect(player: ap.player, year: w.year, category: t.kind, school: t.name); // 志望届を出さなかった（候補に入れない）
     final r = Random(ap.id.hashCode);
     final pr = Prospect(player: ap.player, year: w.year, category: t.kind, school: t.name, curBias: r.nextInt(9) - 4, memo: ap.record, knownBy: Set.of(ap.foundBy));
     prospects.add(pr);
@@ -165,6 +198,7 @@ extension AmateurOps on AppState {
     }
     final mineNew = <String>[];
     for (final e in ev) {
+      if (prospectWithdrawn.contains(e.player.id)) continue; // 志望届を出さなかった選手
       final pr = _prospectOf(e.player);
       pr.knownBy.add(e.teamId);
       if (e.teamId == myTeamId) mineNew.add('${e.player.player.lastName}（${w.team(e.player.teamId)?.name ?? ''}・${e.player.player.isPitcher ? '投手' : e.player.player.mainPosition}）');
@@ -273,6 +307,7 @@ extension AmateurOps on AppState {
   Prospect _indieProspect(Player src, OTeam ot, int year) {
     final ex = prospects.where((p) => p.id == src.id).firstOrNull;
     if (ex != null) return ex;
+    if (prospectWithdrawn.contains(src.id)) return Prospect(player: src, year: year, category: '独立', school: ot.name); // 志望届を出さなかった（候補に入れない）
     final p = Player.fromJson(src.toJson());
     p.seasonStats = PlayerStats();
     p.farmStats = PlayerStats();

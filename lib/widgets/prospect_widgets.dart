@@ -8,7 +8,6 @@ import '../utils/app_theme.dart';
 import '../utils/grade_utils.dart';
 import 'dart:math';
 import '../engine/coach_engine.dart';
-import '../engine/growth_curve.dart';
 import '../engine/growth_engine.dart';
 import '../ai/ai_text.dart';
 import '../ai/ai_writer.dart';
@@ -27,12 +26,9 @@ int scoutEyeForDetail = 60;
     final pool = pl.isPitcher ? CoachEngine.pitcherTypes : CoachEngine.hitterTypes;
     type = pool[r.nextInt(pool.length)];
   }
-  final (a, b) = GrowthCurve.primeRange(pl);
-  final err = (miss * 5).round();
-  final lo = a - r.nextInt(err + 1), hi = b + r.nextInt(err + 1);
-  final shift = err == 0 ? 0 : r.nextInt(err * 2 + 1) - err;
+  final (lo, hi) = DraftEngine.scoutPrime(pl, eye);
   final phase = GrowthEngine.phaseOf(pl).label;
-  return (type, phase, '${lo + shift}〜${hi + shift}歳ごろ');
+  return (type, phase, '$lo〜$hi歳ごろ');
 }
 const _line = Color(0xFFE2E8F0);
 

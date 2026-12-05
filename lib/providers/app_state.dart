@@ -129,6 +129,8 @@ class AppState extends ChangeNotifier {
   List<Map<String, dynamic>> myCareer = [];      // 自分の戦績（年度ごと：球団・勝敗・順位・優勝）
   List<FaCase> faCases = [];          // FA 宣言した選手と各球団の条件
   List<Player> foreignPool = [];      // 海外の選手の一覧
+  /// 今年のドラフト候補の比率をそろえたときに外れた選手（志望届を出さなかった。今年の候補に戻さない）
+  Set<String> prospectWithdrawn = {};
   Set<String> foreignWatch = {};      // 自球団の海外担当が発掘した海外の選手（他リーグの選手 id。追い続ける）
   List<String> foreignWantPos = [];   // 海外担当が優先調査する希望ポジション（最大3つ）
   Set<String> renewSigned = {};       // 今年の契約更改が済んだ自球団の選手
@@ -712,6 +714,7 @@ class AppState extends ChangeNotifier {
         'faCases': jsonEncode(faCases.map((f) => f.toJson()).toList()),
         'foreignPool': jsonEncode(foreignPool.map((p) => p.toJson()).toList()),
         'foreignWatch': jsonEncode(foreignWatch.toList()),
+        'prospectWithdrawn': jsonEncode(prospectWithdrawn.toList()),
         'foreignWantPos': jsonEncode(foreignWantPos),
         'renewals': jsonEncode({'s': renewSigned.toList(), 't': renewTries, 'p': postingFailedRenew.toList()}),
         'pendingComp': jsonEncode(pendingComp.map((c) => c.toJson()).toList()),
@@ -1995,6 +1998,7 @@ class AppState extends ChangeNotifier {
       tenders = [];
       foreignPool = [];
       foreignWatch = {};
+      prospectWithdrawn = {};
       foreignWantPos = [];
       scoutLog = [];
       tradeTips = [];

@@ -17,9 +17,10 @@
 
 ## S25 への入れ方（セーブを消さない）
 実機は Galaxy S25（adb の ID `RFCY41FEAKJ`）。dev（本番セーブ）と dbg を入れている。
-1. `flutter build apk --release --target-platform android-arm64 --flavor dev`（dbg も同様）
+1. `flutter build apk --release --target-platform android-arm64 --flavor dev`
 2. `adb -s RFCY41FEAKJ install -r build/app/outputs/flutter-apk/app-dev-release.apk`
-- **`--split-per-abi` は付けない**：分割すると versionCode が 2005 のように大きくなり、次から普通の版（versionCode 5）を上書きで入れられなくなる（ダウングレード扱い）。2026-11 から実機の dev は分割なしの versionCode 5。
+- **dbg は逆に `--split-per-abi` を付ける**（実機の dbg は versionCode 2005 の分割版）：`flutter build apk --release --split-per-abi --target-platform android-arm64 --flavor dbg` → `app-arm64-v8a-dbg-release.apk`。入れる前に `dumpsys package` で実機の versionCode を確かめる。
+- **dev には `--split-per-abi` を付けない**：分割すると versionCode が 2005 のように大きくなり、次から普通の版（versionCode 5）を上書きで入れられなくなる（ダウングレード扱い）。2026-11 から実機の dev は分割なしの versionCode 5。
 - **`flutter install` は使わない**（入れる前にアンインストールされて、セーブが消える）。
 - **`pub` を S25 に入れない**（dev と同じアプリID。開発者版の表示などが上書きされる）。
 - **dev の本番セーブで試合を進めない**。試すときは dbg か、PC 上のコピーで。

@@ -15,6 +15,8 @@ class Prospect {
   int? ambitionLo, ambitionHi; // 同じく向上心の見立ての幅
   List<String> memo;           // スカウトメモ（架空のアマチュア成績）
   bool watched;            // 注目（スカウトが優先して調べる）
+  /// 才能・向上心が正確に分かっている（見立ての幅が本当の値そのもの。調査で幅を付け直さない）
+  bool revealed;
   String comment;          // スカウトの一言
   // 志望届（9月1日に出す。出した時点で固定）
   bool wishFiled;          // 志望届を出した
@@ -39,6 +41,7 @@ class Prospect {
     this.ambitionHi,
     this.memo = const [],
     this.watched = false,
+    this.revealed = false,
     this.comment = '',
     this.wishFiled = false,
     List<String>? wishes,
@@ -52,6 +55,14 @@ class Prospect {
         idols = idols ?? [];
 
   String get id => player.id;
+
+  /// 才能・向上心を正確に分かるようにする（見立ての幅＝本当の値）
+  void reveal() {
+    revealed = true;
+    if (reports == 0) reports = 1;
+    talentLo = talentHi = player.talent;
+    ambitionLo = ambitionHi = player.ambition;
+  }
 
   /// その球団が知っている候補か
   bool knownTo(String teamId) => knownBy.isEmpty || knownBy.contains(teamId);
@@ -70,6 +81,7 @@ class Prospect {
         'ambitionHi': ambitionHi,
         'memo': memo,
         'watched': watched,
+        if (revealed) 'rv': true,
         'comment': comment,
         if (knownBy.isNotEmpty) 'kb': knownBy.toList(),
         if (wishFiled) 'wish': {'f': true, 'w': wishes, 'n': wishNames, 'o': orient, 'i': idols},
@@ -89,6 +101,7 @@ class Prospect {
         ambitionHi: j['ambitionHi'],
         memo: j['memo'] != null ? List<String>.from(j['memo']) : const [],
         watched: j['watched'] ?? false,
+        revealed: j['rv'] == true,
         comment: j['comment'] ?? '',
         wishFiled: (j['wish'] as Map?)?['f'] == true,
         wishes: List<String>.from((j['wish'] as Map?)?['w'] ?? const []),

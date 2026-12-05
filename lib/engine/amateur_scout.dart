@@ -26,10 +26,10 @@ class Discovery {
 class AmateurScout {
   static double _g(Random r) => sqrt(-2 * log(1 - r.nextDouble())) * cos(2 * pi * r.nextDouble());
 
-  /// 隠れた原石の数の目安（強さ s）
+  /// 隠れた原石の数の目安（強さ s）。大学は4年生だけが候補なので多め（162校で毎年およそ150人。2026-12）
   static double hiddenMean(AmTeam t) {
     final x = t.strength / 100;
-    return switch (t.kind) { '高校' => 0.015 + 1.8 * x * x * x, '大学' => 0.25 + 2.5 * x * x * x, _ => 0.35 + 2.5 * x * x * x };
+    return switch (t.kind) { '高校' => 0.015 + 1.8 * x * x * x, '大学' => 0.40 + 4.0 * x * x * x, _ => 0.35 + 2.5 * x * x * x };
   }
 
   /// 今年の隠れた原石の数（年とチームで決まる）

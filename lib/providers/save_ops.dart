@@ -502,6 +502,7 @@ extension SaveOps on AppState {
     faCases = [for (final e in (j('faCases') as List? ?? [])) FaCase.fromJson(Map<String, dynamic>.from(e as Map))];
     foreignPool = [for (final e in (j('foreignPool') as List? ?? [])) Player.fromJson(Map<String, dynamic>.from(e as Map))];
     foreignWatch = Set<String>.from(j('foreignWatch') as List? ?? const []);
+    prospectWithdrawn = Set<String>.from(j('prospectWithdrawn') as List? ?? const []);
     foreignWantPos = List<String>.from(j('foreignWantPos') as List? ?? const []);
     final rn = j('renewals') as Map?;
     renewSigned = Set<String>.from(rn?['s'] ?? const []);

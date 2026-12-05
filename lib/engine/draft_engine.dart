@@ -8,6 +8,8 @@ import '../models/team.dart';
 import '../utils/player_traits.dart';
 import '../utils/name_pool.dart';
 import 'roster_engine.dart';
+import 'coach_engine.dart';
+import 'growth_curve.dart';
 
 /// ドラフト候補の生成・スカウトの調査・CPU の評価・ドラフト会議の進行
 class DraftEngine {
@@ -170,6 +172,18 @@ class DraftEngine {
 
   // ───────── スカウト ─────────
 
+  /// スカウトの全盛期の見立て（年齢の幅）。眼力が低いほど幅が広く、ずれる。選手ごとに毎回同じ（候補の詳細の「全盛期」と同じ）
+  static (int, int) scoutPrime(Player pl, int eye) {
+    final r = Random(pl.id.hashCode ^ 0x51c0 ^ eye);
+    final miss = (100 - eye.clamp(1, 100)) / 100.0;
+    if (r.nextDouble() < miss * 0.6) r.nextInt(pl.isPitcher ? CoachEngine.pitcherTypes.length : CoachEngine.hitterTypes.length); // タイプの見誤り（画面と乱数の順をそろえる）
+    final (a, b) = GrowthCurve.primeRange(pl);
+    final err = (miss * 5).round();
+    final lo = a - r.nextInt(err + 1), hi = b + r.nextInt(err + 1);
+    final shift = err == 0 ? 0 : r.nextInt(err * 2 + 1) - err;
+    return (lo + shift, hi + shift);
+  }
+
   /// スカウト眼力による、才能・向上心の見立ての幅（±）。眼力 D50 で ±20、S100 で ±5（50未満はさらに広い）
   static int traitError(int eye) => (20 - (eye - 50) * 0.3).round().clamp(5, 30);
 
@@ -188,6 +202,7 @@ class DraftEngine {
     final (al, ah) = range(pl.ambition, 0x52);
     pr.talentLo = tl; pr.talentHi = th;
     pr.ambitionLo = al; pr.ambitionHi = ah;
+    if (pr.revealed) pr.reveal(); // 正確に分かっている候補は、幅を付け直さない
     final tMid = (tl + th) / 2, aMid = (al + ah) / 2;
     final cur = pl.ovr + pr.curBias;
     pr.comment = cur >= 57
@@ -283,8 +298,15 @@ class DraftPick {
   final bool lottery; // 1位の抽選で引き当てた
   final bool comp;    // 補償の巡（round 1 → 1.5位、round 2 → 2.5位）
   final bool traded;  // トレードで譲渡された指名権
-  DraftPick(this.round, this.teamId, this.prospect, {this.ikusei = false, this.lottery = false, this.comp = false, this.traded = false});
+  /// 譲渡された指名権のとき、元の球団（ビジョンでは、この球団の枠に出す）
+  final String? fromTeamId;
+  DraftPick(this.round, this.teamId, this.prospect, {this.ikusei = false, this.lottery = false, this.comp = false, this.traded = false, this.fromTeamId});
 
+  /// ビジョンの枠（譲渡された指名権は元の球団の枠）
+  String get slotTeamId => fromTeamId ?? teamId;
+
+  /// 巡の名前（「2位」「1.5位」「育成3位」。譲渡でも同じ巡）
+  String get roundLabel => '${ikusei ? '育成' : ''}${comp ? '$round.5' : '$round'}位';
   /// 「1位」「1.5位」「2位（譲渡）」「育成3位」など
   String get label => '${ikusei ? '育成' : ''}${comp ? '$round.5' : '$round'}位${traded ? '（譲渡）' : ''}';
   /// 契約金・年俸の目安にする巡（1.5位は2位、2.5位は3位の扱い）
@@ -368,6 +390,7 @@ class DraftSession {
       if (RosterEngine.ikuseiCount(t) >= (ikuseiCaps[t.id] ?? 999)) doneIkusei.add(t.id); // 上限に達している
       if (slots[t.id]! <= 0) doneMain.add(t.id);
     }
+    myMainCap = min(myMainMax, slots[myId] ?? 0);
     firstPending = [for (final t in teams) if (!doneMain.contains(t.id)) t.id];
     if (firstPending.isEmpty) _toMain();
   }
@@ -447,9 +470,10 @@ class DraftSession {
     return entries;
   }
 
-  void _take(String teamId, Prospect p, {required int round, bool lottery = false, bool ikusei = false, bool comp = false, bool traded = false}) {
+  void _take(String teamId, Prospect p, {required int round, bool lottery = false, bool ikusei = false, bool comp = false, String? from}) {
     pool.remove(p);
-    picks.add(DraftPick(round, teamId, p, ikusei: ikusei, lottery: lottery, comp: comp, traded: traded));
+    final traded = from != null && from != teamId;
+    picks.add(DraftPick(round, teamId, p, ikusei: ikusei, lottery: lottery, comp: comp, traded: traded, fromTeamId: traded ? from : null));
     if (!ikusei) {
       slots[teamId] = (slots[teamId] ?? 0) - 1;
       if (slots[teamId]! <= 0) doneMain.add(teamId);
@@ -610,7 +634,7 @@ class DraftSession {
     } else {
       final ord = orderFor(round);
       final orig = cursor < ord.length ? ord[cursor] : tid;
-      _take(tid, p, round: round, traded: orig != tid);
+      _take(tid, p, round: round, from: orig);
     }
     cursor++;
     _normalize();
@@ -625,10 +649,62 @@ class DraftSession {
     _normalize();
   }
 
-  /// CPU の考え方で、いまの球団の1手を決める
+  // ───────── 自球団のおまかせ ─────────
+  //  ★（注目）の候補は全員指名する：本指名は min(10, 支配下の空き) 人まで、入りきらない★は育成で。
+  //  ★が足りない分（★がなければ全部）は、自球団スカウトの見立ての下限で「全盛期までの年数 × 才能 × 向上心」が大きい順
+  static const myMainMax = 10;
+  /// おまかせで本指名する人数の上限（会議の始めの支配下の空きと 10 の小さいほう）
+  late final int myMainCap;
+  final Map<String, double> _myRank = {};
+
+  /// 自球団の見立ての下限で「全盛期までの年数 × 才能 × 向上心」（同じなら今の力）
+  double myRank(Prospect p) => _myRank.putIfAbsent(p.id, () {
+        final eye = eyes[myId] ?? 55;
+        final years = max(0, DraftEngine.scoutPrime(p.player, eye).$1 - p.player.age);
+        final t = (p.talentLo ?? 1).toDouble(), a = (p.ambitionLo ?? 1).toDouble();
+        return years * t * a * 1000 + t * a + DraftEngine.curRange(p).$1 / 100;
+      });
+
+  /// 自球団がいちばん欲しい候補（★を先に、同じ組の中は myRank の順）
+  Prospect? myBest({required bool ikusei, bool favOnly = false}) {
+    Prospect? best;
+    var bs = -1e18;
+    for (final p in pool) {
+      if (!knows(myId, p) || (!ikusei && p.ikuseiTier) || (favOnly && !p.watched)) continue;
+      final s = (p.watched ? 1e15 : 0) + myRank(p);
+      if (s > bs) {
+        bs = s;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  /// 自球団の補償の巡の入札（残りの枠を、欲しい順に1枠ずつ）
+  Map<String, int> myCompBids() {
+    final n = compLeft[myId] ?? 0;
+    final l = pool.where((p) => !p.ikuseiTier && knows(myId, p)).toList()..sort((a, b) => ((b.watched ? 1e15 : 0) + myRank(b)).compareTo((a.watched ? 1e15 : 0) + myRank(a)));
+    return {for (final p in l.take(n)) p.id: 1};
+  }
+
+  void _myAutoStep() {
+    if (stage == 'main') {
+      final n = picks.where((x) => x.teamId == myId && !x.ikusei).length;
+      final b = n >= myMainCap ? null : myBest(ikusei: false);
+      b == null ? pass() : pick(b);
+    } else {
+      // 育成：本指名に入りきらなかった★は全員。★がいなければ、これまでどおり2人
+      final n = picks.where((x) => x.teamId == myId && x.ikusei).length;
+      final b = myBest(ikusei: true, favOnly: true) ?? (n < 2 ? myBest(ikusei: true) : null);
+      b == null ? pass() : pick(b);
+    }
+  }
+
+  /// CPU の考え方で、いまの球団の1手を決める（自球団は _myAutoStep）
   void autoStep() {
     final tid = currentTeamId;
     if (tid == null) return;
+    if (tid == myId) return _myAutoStep();
     if (stage == 'main') {
       final n = picks.where((x) => x.teamId == tid && !x.ikusei).length;
       final want = tid == myId ? min(slots[tid]! + n, 6) : plan[tid]!;
@@ -664,14 +740,14 @@ class DraftSession {
     }
   }
 
-  /// 最後までおまかせで進める（自球団も CPU の考え方で指名）
+  /// 最後までおまかせで進める（自球団は ★ と見立ての順。_myAutoStep）
   void runAll() {
     var guard = 0;
     while (stage != 'done' && guard++ < 5000) {
       if (stage == 'first') {
-        bidFirst(firstPending.contains(myId) ? bestFor(myId) : null);
+        bidFirst(firstPending.contains(myId) && myMainCap > 0 ? myBest(ikusei: false) : null);
       } else if (stage == 'comp') {
-        bidComp(myCompPending ? autoCompBids(myId) : null);
+        bidComp(myCompPending ? myCompBids() : null);
       } else {
         autoStep();
       }

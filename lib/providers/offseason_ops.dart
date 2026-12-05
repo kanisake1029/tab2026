@@ -666,6 +666,7 @@ extension OffseasonOps on AppState {
     if (prospects.isEmpty || teams.isEmpty) return;
     final y = prospects.first.year;
     if (!force && currentDate.isBefore(DateTime(y, 9, 1))) return;
+    balanceProspectMix();
     final pending = prospects.where((p) => !p.wishFiled).toList();
     if (pending.isEmpty) return;
     final league = teams.expand((t) => t.players).toList();
@@ -701,6 +702,41 @@ extension OffseasonOps on AppState {
     }
     final mine = myTeam == null ? 0 : prospects.where((p) => p.wishes.isNotEmpty && p.wishes.first == myTeamId).length;
     _addNews(['ドラフト候補が志望届を出しました（${pending.length}人）。自球団を1希望にした候補は$mine人。希望球団以外に入団した選手は、国内FA が最大2年早くなります']);
+  }
+
+  // ───────── ドラフト候補の区分の比率 ─────────
+  /// 実際の過去10年（2017〜2026年）の指名の区分（支配下＋育成、1,190人）：高校486・大学421・社会人152・独立131
+  static const prospectMixTarget = {'高校': 0.41, '大学': 0.35, '社会人': 0.13, '独立': 0.11};
+  /// 候補の数（全球団の合計）。自球団のスカウトが知る候補が 200〜250人くらいになる数
+  static int prospectMixTotal = 340;
+
+  /// ドラフト候補の区分の比率を、実際の指名の比率にそろえる（志望届の日・ドラフト会議の前）。
+  ///  候補の数は prospectMixTotal 人（区分ごとに、その比率の人数まで）。各区分で多すぎる分は、見込みの低い選手から
+  ///  「志望届を出さなかった」として外す（アマチュアのチームには残る。今年の候補には戻らない）。自球団の★（注目）は外さない。
+  ///  外した人数を返す
+  int balanceProspectMix() {
+    if (prospects.isEmpty) return 0;
+    final by = <String, List<Prospect>>{};
+    for (final p in prospects) {
+      (by[p.category] ??= []).add(p);
+    }
+    final total = prospectMixTotal.toDouble();
+    double value(Prospect p) => p.player.ovr * 0.45 + RosterEngine.potentialOvr(p.player) * 0.55;
+    var removed = 0;
+    prospectMixTarget.forEach((k, share) {
+      final l = by[k] ?? [];
+      final cap = (total * share).ceil();
+      if (l.length <= cap) return;
+      l.sort((a, b) => (b.watched ? 1 : 0).compareTo(a.watched ? 1 : 0) != 0 ? (b.watched ? 1 : 0).compareTo(a.watched ? 1 : 0) : value(b).compareTo(value(a)));
+      for (final p in l.skip(cap)) {
+        if (p.watched) continue;
+        prospects.remove(p);
+        prospectWithdrawn.add(p.id);
+        amWorld?.indie.remove(p.id);
+        removed++;
+      }
+    });
+    return removed;
   }
 
   /// まだ1人も調べていなければ、現在のスカウト陣で1年間調べた分をまとめて済ませる（ゲーム開始時。自球団が決まってから）
@@ -874,6 +910,7 @@ extension OffseasonOps on AppState {
 
   DraftSession createDraftSession() {
     preScoutIfNeeded();
+    balanceProspectMix();
     _fileWishesIfDue(force: true);
     // ゲーム開始直後のドラフト：CPU 球団は先に戦力外通告を済ませて枠を空ける（シーズン後のドラフトでは、シーズン終了時に済んでいる）
     //  シーズン後のオフ（年度は10/25に進んでいる）では、戦力外はシーズン終了時に済んでいる。年度が先に進んでいるのは、はじめから始めたときだけ
@@ -950,16 +987,18 @@ extension OffseasonOps on AppState {
       _amOnDrafted(pk.prospect, t, s.year, pk.label);
       (draftBook[s.year] ??= []).add({
         'round': pk.round, 'label': pk.label, 'team': t.id, 'id': p.id, 'name': p.registeredName, 'pos': p.mainPosition,
-        'cat': pk.prospect.category, 'school': pk.prospect.school, 'lottery': pk.lottery, 'ikusei': pk.ikusei, 'comp': pk.comp, 'traded': pk.traded,
+        'cat': pk.prospect.category, 'school': pk.prospect.school, 'lottery': pk.lottery, 'ikusei': pk.ikusei, 'comp': pk.comp, 'traded': pk.traded, if (pk.fromTeamId != null) 'from': pk.fromTeamId,
         'snap': p.toJson(),
       });
-      if (t.id == myTeamId) mine.add('${pk.label} ${p.registeredName}（${p.mainPosition}・${pk.prospect.school}）');
+      final fromT = pk.fromTeamId == null ? null : teamById(pk.fromTeamId!);
+      if (t.id == myTeamId) mine.add('${pk.label}${fromT == null ? '' : '（${teamShort(fromT)}の枠）'} ${p.registeredName}（${p.mainPosition}・${pk.prospect.school}）');
       if (pk.round == 1 && !pk.ikusei && !pk.comp) firsts.add('${teamShort(t)}：${p.registeredName}${pk.lottery ? '（抽選）' : ''}');
     }
     _trimTransactions();
     draftDoneYear = s.year;
     compPicks = {}; // 補償の指名権は、このドラフトで使い切る（使わなかった枠も消える）
     pickOwner = {}; // トレードで動いた指名権も、このドラフトで使い切る
+    prospectWithdrawn = {}; // 来年は、また候補になれる
     prospects = [];
     _addNews([if (firsts.isNotEmpty) 'ドラフト1位：${firsts.join('、')}', if (mine.isNotEmpty) '自球団の指名：${mine.join('、')}']);
     updateAndSave();
