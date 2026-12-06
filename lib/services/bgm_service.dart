@@ -32,6 +32,12 @@ class BgmService extends ChangeNotifier with WidgetsBindingObserver {
   static const List<BgmTrack> _fallbackTracks = [
     BgmTrack(id: 'the_master_override', title: 'The Master Override', assetPath: 'bgm/the_master_override.mp4'),
     BgmTrack(id: 'threshold_of_victory', title: 'Threshold of Victory', assetPath: 'bgm/threshold_of_victory.mp4'),
+    BgmTrack(id: 'track_01', title: 'Track 01', assetPath: 'bgm/track_01.mp3'),
+    BgmTrack(id: 'track_02', title: 'Track 02', assetPath: 'bgm/track_02.mp3'),
+    BgmTrack(id: 'track_03', title: 'Track 03', assetPath: 'bgm/track_03.mp3'),
+    BgmTrack(id: 'track_04', title: 'Track 04', assetPath: 'bgm/track_04.mp3'),
+    BgmTrack(id: 'track_05', title: 'Track 05', assetPath: 'bgm/track_05.mp3'),
+    BgmTrack(id: 'track_06', title: 'Track 06', assetPath: 'bgm/track_06.mp3'),
   ];
 
   final Random _rng = Random();
