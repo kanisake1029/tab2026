@@ -369,6 +369,8 @@ class DraftSession {
   int cursor = 0;
   static const maxMainRound = 70; // 本指名は、支配下の枠が許す限り何人でも（支配下の上限が70人）
   static const maxIkuseiRound = 12;
+  /// 育成の巡の上限（会議のあと自球団だけ続けるときは延ばす）
+  int _ikuseiRoundLimit = maxIkuseiRound;
   static const ikuseiLimit = 40;
   /// CPU 球団の育成の目標人数（球団 ID → 人数）。無ければ20人
   final Map<String, int> ikuseiTargets;
@@ -590,7 +592,7 @@ class DraftSession {
   void _normalize() {
     while (stage == 'main' || stage == 'ikusei') {
       final done = stage == 'main' ? doneMain : doneIkusei;
-      final maxRound = stage == 'main' ? maxMainRound : maxIkuseiRound;
+      final maxRound = stage == 'main' ? maxMainRound : _ikuseiRoundLimit;
       final active = waiver.where((id) => !done.contains(id));
       if (active.isEmpty || round > maxRound || pool.isEmpty) {
         if (stage == 'main') {
@@ -640,6 +642,26 @@ class DraftSession {
     _normalize();
   }
 
+  /// 会議が終わったあと（おまかせのあとなど）、自球団だけ育成指名を続けられるか
+  bool get canContinueIkusei =>
+      stage == 'done' &&
+      picks.where((x) => x.teamId == myId && x.ikusei).length + RosterEngine.ikuseiCount(teamOf(myId)) < (ikuseiCaps[myId] ?? 999) &&
+      pool.any((p) => knows(myId, p));
+
+  /// 自球団だけ育成指名を続ける（ほかの球団は終わったまま）。続きの巡から、育成の上限まで
+  void continueIkusei() {
+    if (!canContinueIkusei) return;
+    doneIkusei
+      ..clear()
+      ..addAll(teams.map((t) => t.id).where((id) => id != myId));
+    final last = picks.where((x) => x.ikusei).fold<int>(0, (m, x) => max(m, x.round));
+    stage = 'ikusei';
+    round = last + 1;
+    cursor = 0;
+    _ikuseiRoundLimit = round + 60;
+    _normalize();
+  }
+
   /// いまの球団が選択を終える
   void pass() {
     final tid = currentTeamId;
@@ -650,27 +672,36 @@ class DraftSession {
   }
 
   // ───────── 自球団のおまかせ ─────────
-  //  ★（注目）の候補は全員指名する：本指名は min(10, 支配下の空き) 人まで、入りきらない★は育成で。
-  //  ★が足りない分（★がなければ全部）は、自球団スカウトの見立ての下限で「全盛期までの年数 × 才能 × 向上心」が大きい順
+  //  ★（注目）の候補は全員指名する：本指名は、自球団の枠で min(10, 支配下の空き) 人まで（譲渡された指名権で取る分は別に数える）。
+  //  入りきらない★は育成で。
+  //  ★のほかは、自球団スカウトの見立ての下限で「全盛期までの年数 × 成長率」（myValue）が myPickMin 以上の候補だけを、大きい順に。
+  //  本指名に入りきらない分は育成で（育成の上限まで）
   static const myMainMax = 10;
-  /// おまかせで本指名する人数の上限（会議の始めの支配下の空きと 10 の小さいほう）
+  /// おまかせで、自球団の枠で本指名する人数の上限（会議の始めの支配下の空きと 10 の小さいほう。譲渡された指名権の分は含めない）
   late final int myMainCap;
-  final Map<String, double> _myRank = {};
+  /// ★のほかに指名する基準（全盛期までの年数 × 成長率）。高卒18歳の平均的な素材（才能・向上心60で成長率1.34 × 9年）が12くらい
+  static double myPickMin = 15;
+  final Map<String, double> _myValue = {};
 
-  /// 自球団の見立ての下限で「全盛期までの年数 × 才能 × 向上心」（同じなら今の力）
-  double myRank(Prospect p) => _myRank.putIfAbsent(p.id, () {
+  /// 自球団の見立ての下限で「全盛期までの年数 × 成長率」（成長率は才能と向上心から。Player.rateOf）
+  double myValue(Prospect p) => _myValue.putIfAbsent(p.id, () {
         final eye = eyes[myId] ?? 55;
         final years = max(0, DraftEngine.scoutPrime(p.player, eye).$1 - p.player.age);
-        final t = (p.talentLo ?? 1).toDouble(), a = (p.ambitionLo ?? 1).toDouble();
-        return years * t * a * 1000 + t * a + DraftEngine.curRange(p).$1 / 100;
+        return years * Player.rateOf(p.talentLo ?? 1, p.ambitionLo ?? 1);
       });
+
+  /// 並べる順（myValue。同じなら成長率、今の力）
+  double myRank(Prospect p) => myValue(p) * 1000 + Player.rateOf(p.talentLo ?? 1, p.ambitionLo ?? 1) * 10 + DraftEngine.curRange(p).$1 / 100;
+
+  /// おまかせで指名する候補か（★か、myValue が基準以上）
+  bool myWants(Prospect p) => p.watched || myValue(p) >= myPickMin;
 
   /// 自球団がいちばん欲しい候補（★を先に、同じ組の中は myRank の順）
   Prospect? myBest({required bool ikusei, bool favOnly = false}) {
     Prospect? best;
     var bs = -1e18;
     for (final p in pool) {
-      if (!knows(myId, p) || (!ikusei && p.ikuseiTier) || (favOnly && !p.watched)) continue;
+      if (!knows(myId, p) || (!ikusei && p.ikuseiTier) || (favOnly && !p.watched) || !myWants(p)) continue;
       final s = (p.watched ? 1e15 : 0) + myRank(p);
       if (s > bs) {
         bs = s;
@@ -683,21 +714,38 @@ class DraftSession {
   /// 自球団の補償の巡の入札（残りの枠を、欲しい順に1枠ずつ）
   Map<String, int> myCompBids() {
     final n = compLeft[myId] ?? 0;
-    final l = pool.where((p) => !p.ikuseiTier && knows(myId, p)).toList()..sort((a, b) => ((b.watched ? 1e15 : 0) + myRank(b)).compareTo((a.watched ? 1e15 : 0) + myRank(a)));
+    final l = pool.where((p) => !p.ikuseiTier && knows(myId, p) && myWants(p)).toList()..sort((a, b) => ((b.watched ? 1e15 : 0) + myRank(b)).compareTo((a.watched ? 1e15 : 0) + myRank(a)));
     return {for (final p in l.take(n)) p.id: 1};
   }
 
   void _myAutoStep() {
     if (stage == 'main') {
-      final n = picks.where((x) => x.teamId == myId && !x.ikusei).length;
-      final b = n >= myMainCap ? null : myBest(ikusei: false);
-      b == null ? pass() : pick(b);
+      // 譲渡された指名権の番は、上限に関係なく使う（支配下の空きがある限り）。自球団の枠は myMainCap 人まで
+      final ord = orderFor(round);
+      final traded = cursor < ord.length && ord[cursor] != myId;
+      final n = picks.where((x) => x.teamId == myId && !x.ikusei && !x.traded).length;
+      final b = !traded && n >= myMainCap ? null : myBest(ikusei: false);
+      if (b != null) return pick(b);
+      // 自球団の枠の上限に達しても、まだ譲渡された指名権が残っていれば、本指名は終えずにその番まで飛ばす
+      if (traded || !_myTradedLeft()) return pass();
+      cursor++;
+      _normalize();
     } else {
-      // 育成：本指名に入りきらなかった★は全員。★がいなければ、これまでどおり2人
-      final n = picks.where((x) => x.teamId == myId && x.ikusei).length;
-      final b = myBest(ikusei: true, favOnly: true) ?? (n < 2 ? myBest(ikusei: true) : null);
+      // 育成：本指名に入りきらなかった★と、基準以上の候補（育成の上限まで）
+      final b = myBest(ikusei: true);
       b == null ? pass() : pick(b);
     }
+  }
+
+  /// この先の巡に、自球団が使える譲渡された指名権が残っているか
+  bool _myTradedLeft() {
+    for (final e in pickOwner.entries) {
+      if (e.value != myId) continue;
+      final rd = int.tryParse(e.key.split('|').first) ?? 0;
+      final orig = e.key.split('|').last;
+      if (rd > round || (rd == round && orderFor(rd).indexOf(orig) > cursor)) return true;
+    }
+    return false;
   }
 
   /// CPU の考え方で、いまの球団の1手を決める（自球団は _myAutoStep）

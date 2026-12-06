@@ -2174,7 +2174,7 @@ extension RepairOps on AppState {
           final le = list[li];
           le['pt'] = '${le['pt'] ?? ''}'.replaceAll('を退団（帰国）。', 'を契約満了により自由契約。');
           le['t'] = '${le['t'] ?? ''}'.replaceAll('が退団（帰国）。', 'が契約満了のため自由契約。');
-          e['pt'] = pt.replaceFirst(RegExp(r'来日して(.+?)に入団。'), r'$1と再契約。');
+          e['pt'] = pt.replaceFirstMapped(RegExp(r'来日して(.+?)に入団。'), (m) => '${m.group(1)}と再契約。');
           e['t'] = txt.replaceAll('来日して入団', '再契約');
           dir = true;
           changed = true;
@@ -2526,5 +2526,218 @@ extension RepairOps on AppState {
 
     debugPrint('RECOMPUTE PAST AWARDS V1: years=$updatedYears');
     return updatedYears > 0;
+  }
+
+  /// 既存セーブの経歴・年表の表記ゆれ／誤表記を一括修復する（1回限り）
+  ///  - `$1と再契約。` のリテラル展開漏れを球団名へ復元
+  ///  - `YYYY-11-01` の外国人契約満了に付いた `退団（帰国）` を `契約満了のため自由契約` へ統一
+  ///  - `...から入団で〇〇へ` の不自然な語順を整形（同オフ同球団での再契約重複は `再契約` へ）
+  ///  - `自由契約から入団でXへ（←X）` を `自由契約から再契約でXへ` へ整形
+  ///  - `育成再契約で<球団フルネーム>へ` を略称へ統一し、同日重複の `moves` / `chron` を除去
+  Future<bool> _repairCareerTextV3(Map<String, String> kv, Map<String, String> dirtyKv) async {
+    const kKey = 'careerTextV3';
+    if (kv[kKey] == '1') return false;
+    kv[kKey] = '1';
+    dirtyKv[kKey] = '1';
+
+    var changed = false;
+    final fullToShort = <String, String>{for (final t in teams) t.name: teamShort(t)};
+    final sameTeamFaRe = RegExp(r'自由契約から(育成契約|入団)で(.+?)へ（←\2）');
+    final awkwardFromRe = RegExp(r'(.+?)から入団で(.+?)へ');
+
+    String cleanMove(String m) {
+      var s = m;
+      s = s.replaceAllMapped(sameTeamFaRe, (x) => x.group(1) == '育成契約' ? '自由契約から育成再契約で${x.group(2)}へ' : '自由契約から再契約で${x.group(2)}へ');
+      s = s.replaceAllMapped(awkwardFromRe, (x) => '${x.group(1)}から${x.group(2)}へ入団');
+      for (final e in fullToShort.entries) {
+        if (s.contains('育成再契約で${e.key}へ')) {
+          s = s.replaceAll('育成再契約で${e.key}へ', '育成再契約で${e.value}へ');
+        }
+      }
+      return s;
+    }
+
+    List<String> cleanMovesList(List<String> src) {
+      final out = <String>[];
+      final seen = <String>{};
+      for (final raw in src) {
+        final cleaned = cleanMove(raw);
+        if (seen.add(cleaned)) out.add(cleaned);
+      }
+      return out;
+    }
+
+    final seenPlayers = Set<Player>.identity();
+    for (final p in [
+      for (final t in teams) ...t.players,
+      for (final fa in freeAgents) fa.player,
+      ...?otherWorld?.allPlayers,
+      ...foreignPool,
+    ]) {
+      if (!seenPlayers.add(p) || p.moves.isEmpty) continue;
+      final cleaned = cleanMovesList(p.moves);
+      if (cleaned.length != p.moves.length || [for (var i = 0; i < cleaned.length; i++) if (cleaned[i] != p.moves[i]) i].isNotEmpty) {
+        p.moves = cleaned;
+        changed = true;
+      }
+    }
+    for (final r in retirees) {
+      final raw = r['moves'];
+      if (raw is List && raw.isNotEmpty) {
+        final list = [for (final x in raw) '$x'];
+        final cleaned = cleanMovesList(list);
+        if (cleaned.length != list.length || [for (var i = 0; i < cleaned.length; i++) if (cleaned[i] != list[i]) i].isNotEmpty) {
+          r['moves'] = cleaned;
+          changed = true;
+        }
+      }
+    }
+
+    // 10月〜11/19（育成テンダー開始前）に戦力外通告された育成選手が `育成満了` になっている自由契約区分を `戦力外` に修復
+    if (currentDate.month == 10 || (currentDate.month == 11 && currentDate.day < 20)) {
+      for (var i = 0; i < freeAgents.length; i++) {
+        final fa = freeAgents[i];
+        if (fa.reason == '育成満了') {
+          freeAgents[i] = FreeAgent(fa.player, fa.fromTeamId, '戦力外', priorityTeamId: fa.priorityTeamId);
+          changed = true;
+        }
+      }
+    }
+
+    // transactions の同日重複を除去（例：育成再契約の二重記録）
+    if (transactions.length > 1) {
+      final seenTx = <String>{};
+      final dedupTx = [for (final tx in transactions) if (seenTx.add(tx)) tx];
+      if (dedupTx.length != transactions.length) {
+        transactions = dedupTx;
+        changed = true;
+      }
+    }
+
+    final chronKeys = {
+      for (final k in kv.keys)
+        if (k.startsWith('chron_')) int.tryParse(k.substring(6)),
+      ...chronYears.keys,
+    }.whereType<int>().toList()
+      ..sort();
+
+    // 年をまたぐ同オフの退団→再契約（例：11/1 契約満了 → 翌年 12/1 や 1月 再契約）を追跡
+    final lastLeaveByPidTeam = <String, DateTime>{};
+    final chronAwkwardTeamRe = RegExp(r'が(.+?)から入団で.+?へ。');
+    final chronAwkwardPlayerRe = RegExp(r'^(.+?)から入団で.+?へ。?');
+
+    for (final y in chronKeys) {
+      final list = await chronicleOf(y);
+      if (list.isEmpty) continue;
+      var dir = false;
+      final dedup = <Map<String, dynamic>>[];
+      final seenEntries = <String>{};
+
+      for (final e in list) {
+        final dStr = '${e['d'] ?? ''}';
+        final tid = '${e['team'] ?? ''}';
+        final kind = '${e['k'] ?? ''}';
+        final pid = e['pid'] as String?;
+        final teamName = teamById(tid)?.name ?? '';
+        var txt = '${e['t'] ?? ''}';
+        var pt = '${e['pt'] ?? ''}';
+        var mod = false;
+
+        // 1) `$1と再契約。` のリテラル展開漏れ修復
+        if (pt.contains(r'$1') && teamName.isNotEmpty) {
+          pt = pt.replaceAll(r'$1', teamName);
+          mod = true;
+        }
+
+        // 2) YYYY-11-01（外国人契約満了日）の `退団（帰国）` を `契約満了のため自由契約` へ統一
+        if (kind == 'leave' && dStr.endsWith('-11-01') && (txt.contains('退団（帰国）') || pt.contains('退団（帰国）'))) {
+          if (txt.contains('が退団（帰国）。')) {
+            txt = txt.replaceAll('が退団（帰国）。', 'が契約満了のため自由契約。');
+          } else {
+            txt = txt.replaceAll('退団（帰国）', '契約満了のため自由契約');
+          }
+          if (pt.contains('を退団（帰国）。') && teamName.isNotEmpty) {
+            pt = '契約満了により$teamNameを自由契約。';
+          } else if (pt.contains('退団（帰国）')) {
+            pt = pt.replaceAll('退団（帰国）', '契約満了により自由契約');
+          }
+          mod = true;
+        }
+
+        // 2b) 10月〜11/19（育成テンダー開始より前）の `育成契約が満了して退団` は手動の戦力外通告
+        final dt = DateTime.tryParse(dStr);
+        if (kind == 'leave' && dt != null && (dt.month == 10 || (dt.month == 11 && dt.day < 20)) && (txt.contains('育成契約が満了して退団') || pt.contains('育成契約が満了して'))) {
+          txt = txt.replaceAll('育成契約が満了して退団', '戦力外通告を受けて退団');
+          pt = pt.replaceAll('育成契約が満了して', '戦力外通告を受けて');
+          mod = true;
+        }
+
+        // 退団日（契約満了・戦力外・育成満了）を記録
+        if (pid != null && tid.isNotEmpty && dt != null && kind == 'leave' && (txt.contains('契約満了') || txt.contains('戦力外') || txt.contains('育成契約が満了'))) {
+          lastLeaveByPidTeam['$pid|$tid'] = dt;
+        }
+
+        // 3) `...から入団で〇〇へ` の不自然な語順修復（同オフ同球団の退団直後なら再契約へ）
+        if (kind == 'join' && (txt.contains('から入団で') || pt.contains('から入団で'))) {
+          final key = pid == null ? '' : '$pid|$tid';
+          final expDt = key.isEmpty ? null : lastLeaveByPidTeam[key];
+          final isResign = expDt != null && dt != null && dt.difference(expDt).inDays >= 0 && dt.difference(expDt).inDays <= 150;
+          if (isResign && teamName.isNotEmpty) {
+            txt = txt.replaceFirst(chronAwkwardTeamRe, 'が再契約。');
+            pt = pt.replaceFirst(chronAwkwardPlayerRe, '$teamNameと再契約。');
+            lastLeaveByPidTeam.remove(key);
+          } else {
+            txt = txt.replaceFirstMapped(chronAwkwardTeamRe, (m) => 'が${m.group(1)}から入団。');
+            if (teamName.isNotEmpty) {
+              pt = pt.replaceFirstMapped(chronAwkwardPlayerRe, (m) => '${m.group(1)}から$teamNameに入団。');
+            }
+          }
+          mod = true;
+        }
+
+        // 3b) 同オフ同球団の退団直後に `自由契約から入団` になっている記録を `自由契約から再契約` へ統一
+        if (kind == 'join' && (txt.contains('自由契約から入団') || txt.contains('自由契約から育成契約で入団'))) {
+          final key = pid == null ? '' : '$pid|$tid';
+          final expDt = key.isEmpty ? null : lastLeaveByPidTeam[key];
+          final isResign = expDt != null && dt != null && dt.difference(expDt).inDays >= 0 && dt.difference(expDt).inDays <= 150;
+          if (isResign) {
+            final ik = txt.contains('育成');
+            txt = txt.replaceAll(ik ? '自由契約から育成契約で入団' : '自由契約から入団', ik ? '自由契約から育成再契約' : '自由契約から再契約');
+            if (teamName.isNotEmpty) {
+              pt = pt.replaceAll(
+                ik ? '自由契約から$teamNameに育成契約で入団。' : '自由契約から$teamNameに入団。',
+                ik ? '自由契約から$teamNameと育成再契約。' : '自由契約から$teamNameと再契約。',
+              );
+            }
+            lastLeaveByPidTeam.remove(key);
+            mod = true;
+          }
+        }
+
+        if (mod) {
+          e['t'] = txt;
+          if (e.containsKey('pt') || pt.isNotEmpty) e['pt'] = pt;
+          dir = true;
+          changed = true;
+        }
+
+        // 4) 同日・同選手・同種別・同文面の重複を除去（例：育成再契約の二重記録）
+        final sig = '${pid ?? ''}|$dStr|$tid|$kind|$txt';
+        if (seenEntries.add(sig)) {
+          dedup.add(e);
+        } else {
+          dir = true;
+          changed = true;
+        }
+      }
+
+      if (dir) {
+        chronYears[y] = dedup;
+        dirtyKv['chron_$y'] = jsonEncode(dedup);
+      }
+    }
+
+    debugPrint('CAREER TEXT REPAIR V3: changed=$changed');
+    return changed;
   }
 }

@@ -7,6 +7,7 @@ import 'contract_screen.dart';
 import 'office_screen.dart' show ScoutStaffTab;
 import '../engine/other_league_engine.dart';
 import 'other_leagues_screen.dart' show openOtherPlayer;
+import 'transfer_guide_screens.dart';
 import '../widgets/note_box.dart';
 import '../ai/ai_facts.dart';
 import '../ai/ai_text.dart';
@@ -99,6 +100,12 @@ class ReinforceTab extends StatelessWidget {
         : app.faCases.isNotEmpty
             ? 'FA 宣言 ${app.faCases.length}人${app.faOpen ? '（交渉は12月31日まで）' : '（決定済み）'}'
             : '自球団の FA 権保持者 ${team.players.where((p) => p.hasFA).length}人（宣言は11月の第2月曜日。それまでは残留交渉）';
+    final myTender = app.tenders.where((c) => c['from'] == team.id).length;
+    final tenderNote = app.tenders.isEmpty
+        ? '育成で通算3年の選手が、11月20日に対象になります（自球団で対象に近い育成選手 ${team.players.where((p) => p.ikusei && p.ikuseiYears >= 2).length}人）'
+        : '対象 ${app.tenders.length}人（自球団 $myTender人・まだ選んでいない ${app.myTenderUndecided.length}人）　12月1日に決まります';
+    final mlbN = app.partnerSlots.where((s) => s['team'] == team.id).length;
+    final mlbNote = '提携枠 $mlbN　提携選手 ${team.players.where((p) => p.isPartner).length}人${team.players.any((p) => app.postingAsk[p.id] == 'ask') ? '　ポスティングの希望あり' : ''}';
     final items = <(IconData, String, String, Widget)>[
       (Icons.search, 'ドラフト候補・スカウト', app.prospects.isEmpty ? '候補はまだいません（4月からスカウトが発掘）' : '${app.prospects.first.year}年の候補 ${app.prospects.where((p) => p.knownTo(team.id)).length}人（自球団が調べた選手）　スカウト眼力 ${app.scoutEye(team)}', ScoutScreen(app: app)),
       (Icons.school, 'アマチュア球界', app.amWorld == null ? '' : '${app.amWorld!.year}年度の高校の大会（春・夏・秋）・大学リーグ・都市対抗', AmateurScreen(app: app)),
@@ -107,9 +114,17 @@ class ReinforceTab extends StatelessWidget {
       (Icons.recommend, 'スカウトのおすすめ（トレード候補）', '${app.tradeTips.length}人　毎月1日に、他球団で使われていない有望な選手を補強ポイントに合わせて報告', TradeTipsScreen(app: app)),
       (Icons.swap_horiz, 'トレード', app.tradeOpen ? '能力・守備・球種で他球団の選手を探して申し込めます（期限は7月31日）' : '期限（7月31日）を過ぎました。シーズン終了後に再開します', TradeSearchScreen(app: app)),
       (Icons.public, '外国人選手', '海外担当が発掘した選手 ${app.foreignWatch.length}人　自球団の外国人 ${team.players.where((p) => p.foreignSlot).length}人', ForeignScreen(app: app)),
-      (Icons.person_search, '自由契約・トライアウト', '${app.freeAgents.length}人（戦力外・育成満了など）', FreeAgentScreen(app: app)),
-      (Icons.badge, '戦力外通告・育成', '支配下 $sh / ${RosterEngine.maxShihaika}人　育成 $ik人', RosterManageScreen(app: app)),
+      (Icons.person_search, '自由契約・トライアウト', '他球団が手放した選手など ${app.freeAgents.length}人（どの球団も獲れる。1月31日まで）', FreeAgentScreen(app: app)),
+      (Icons.badge, '戦力外通告・育成', '支配下 $sh / ${RosterEngine.maxShihaika}人　育成 $ik人（手放す・支配下登録・育成再契約）', RosterManageScreen(app: app)),
+      (Icons.how_to_reg, '育成テンダー', tenderNote, TenderScreen(app: app)),
+      (Icons.flight_takeoff, '大リーグ移籍・提携枠', mlbNote, MlbPartnerScreen(app: app)),
       (Icons.history, '入団・移籍・引退の記録', '${app.transactions.length}件', TransactionsScreen(app: app)),
+    ];
+    // 見出しごとに分ける（獲る・契約と手放す・記録）
+    const groups = [
+      ('選手を獲る', ['ドラフト候補・スカウト', 'アマチュア球界', 'FA', 'スカウトのおすすめ（トレード候補）', 'トレード', '外国人選手', '自由契約・トライアウト']),
+      ('契約・手放す', ['契約更改', '戦力外通告・育成', '育成テンダー', '大リーグ移籍・提携枠']),
+      ('記録', ['入団・移籍・引退の記録']),
     ];
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
@@ -119,7 +134,10 @@ class ReinforceTab extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 10),
             child: _box(border: const Color(0xFFF59E0B), child: Text('FA の補償を選んでください（${app.pendingComp.length}件）。FA の画面から選べます', style: const TextStyle(fontWeight: FontWeight.w800))),
           ),
-        for (final it in items)
+        TransferTodoCard(app: app, open: open),
+        for (final g in groups)
+          for (final (i, it) in [for (final n in g.$2) ...items.where((x) => x.$2 == n)].indexed) ...[
+          if (i == 0) Padding(padding: const EdgeInsets.fromLTRB(2, 8, 2, 6), child: Text(g.$1, style: const TextStyle(fontWeight: FontWeight.w900, color: _sub, fontSize: 12.5))),
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Material(
@@ -134,6 +152,7 @@ class ReinforceTab extends StatelessWidget {
               ),
             ),
           ),
+          ],
       ],
     );
   }
@@ -345,100 +364,7 @@ class _FaScreenState extends State<FaScreen> {
               ]),
             ),
           ),
-        // ポスティングの希望（自球団の選手）
-        for (final e in app.postingAsk.entries.where((e) => e.value == 'ask'))
-          if (my != null && my.players.any((p) => p.id == e.key))
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: _box(
-                border: const Color(0xFF0EA5E9),
-                child: Builder(builder: (context) {
-                  final p = my.players.firstWhere((p) => p.id == e.key);
-                  return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    Text('ポスティング：${p.registeredName}（${p.mainPosition}・${p.age}歳・総合${p.ovr}）が大リーグ挑戦を希望しています', style: const TextStyle(fontWeight: FontWeight.w800)),
-                    Text('認めると12月1日に大リーグの球団と交渉し、契約すれば譲渡金（目安${formatSalary(TransferEngine.postingFee(p))}）と提携枠1つを得ます。認めないと監督への信頼が下がります。', style: const TextStyle(fontSize: 12, color: _sub)),
-                    const SizedBox(height: 6),
-                    Wrap(spacing: 8, alignment: WrapAlignment.end, children: [
-                      OutlinedButton(onPressed: () => setState(() => _toast(context, app.decidePosting(p, false), '認めませんでした')), child: const Text('認めない')),
-                      FilledButton(onPressed: () => setState(() => _toast(context, app.decidePosting(p, true), '認めました（12月1日に交渉の結果が出ます）')), child: const Text('認める')),
-                    ]),
-                  ]);
-                }),
-              ),
-            ),
-        // 提携期間が終わった選手（優先交渉）
-        for (final id in app.partnerStay)
-          if (my != null && my.players.any((p) => p.id == id))
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: _box(
-                border: const Color(0xFF0EA5E9),
-                child: Builder(builder: (context) {
-                  final p = my.players.firstWhere((p) => p.id == id);
-                  return Row(children: [
-                    Expanded(child: Text('提携期間満了：${p.registeredName}（${p.mainPosition}・${p.age}歳・総合${p.ovr}）が日本に残ることを望んでいます。残すと外国人枠の選手として契約します', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
-                    const SizedBox(width: 6),
-                    Column(children: [
-                      FilledButton(onPressed: () => setState(() => _toast(context, app.decidePartnerStay(p, true), '残留させました')), child: const Text('残す')),
-                      TextButton(onPressed: () => setState(() => _toast(context, app.decidePartnerStay(p, false), '手放しました')), child: const Text('手放す')),
-                    ]),
-                  ]);
-                }),
-              ),
-            ),
-        // 提携枠（自球団）
-        for (final slot in app.partnerSlots.where((s) => s['team'] == my?.id))
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _box(
-              border: const Color(0xFF0EA5E9),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text('提携枠：${slot['mlb']}（${slot['from']}の移籍先）のプロスペクトから1人を、3〜5年の期限付きで迎えられます', style: const TextStyle(fontWeight: FontWeight.w800)),
-                const Text('外国人枠とは別枠です。期間が短いほど・出場機会があるほど受けてもらいやすくなります。期間が終わると基本は返しますが、日本に残りたい選手とは優先して交渉できます。3月1日までに決まらなければ枠は消えます', style: TextStyle(fontSize: 12, color: _sub)),
-                for (final c in app.partnerCands(slot))
-                  PlayerLine(
-                    app: app,
-                    p: c,
-                    note: '${c.age}歳　成長率×${c.growthRate.toStringAsFixed(2)}（才能${c.talent}・向上心${c.ambition}）　${(slot['declined'] as List? ?? const []).contains(c.id) ? '断られました' : ''}',
-                    onTap: () => showPlayerDetail(context, app, c, allowActions: false),
-                    trailing: (slot['declined'] as List? ?? const []).contains(c.id)
-                        ? null
-                        : PopupMenuButton<int>(
-                            tooltip: '期間を選んで申し出る',
-                            onSelected: (y) => setState(() => _toast(context, app.offerPartner(slot, c, y), '${c.registeredName}が受けました（$y年）')),
-                            itemBuilder: (_) => [for (final y in [3, 4, 5]) PopupMenuItem(value: y, child: Text('$y年で申し出る（受ける確率${(TransferEngine.partnerAcceptChance(my!, c, y) * 100).round()}%）'))],
-                            child: const Padding(padding: EdgeInsets.all(6), child: Text('申し出る ▾', style: TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF0369A1)))),
-                          ),
-                  ),
-              ]),
-            ),
-          ),
-        if (app.tenders.isNotEmpty) ...[
-          const Text('育成テンダー', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
-          const Text('育成で通算3年、支配下に上がれなかった選手です。他球団が支配下契約を提示でき、元の球団も同じ条件で支配下に上げられます。12月1日に選手が条件（年俸・出場機会・人気）を総合して選びます（元の球団に優先権はありません）。他球団へ移ると元の球団に少額の補償', style: TextStyle(fontSize: 11.5, color: _sub)),
-          const SizedBox(height: 6),
-          for (final c in app.tenders)
-            Builder(builder: (context) {
-              final p = app.teams.expand((t) => t.players).where((x) => x.id == c['pid']).firstOrNull;
-              if (p == null) return const SizedBox.shrink();
-              final mineCase = c['from'] == my?.id;
-              final offered = mineCase ? c['match'] == true : (c['offers'] as Map).containsKey(my?.id);
-              return PlayerLine(
-                app: app,
-                p: p,
-                note: '${_short('${c['from']}')}　提示${(c['offers'] as Map).length}球団${c['match'] == true ? '・元の球団も支配下に' : ''}　目安${formatSalary(app.tenderSalary(p))}',
-                onTap: () => showPlayerDetail(context, app, p, allowActions: false),
-                trailing: offered
-                    ? const Text('提示済み', style: TextStyle(fontSize: 12, color: _sub))
-                    : FilledButton(
-                        style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
-                        onPressed: () => setState(() => _toast(context, app.tenderOffer(c), mineCase ? '支配下に上げる条件を出しました' : '支配下契約を提示しました')),
-                        child: Text(mineCase ? '支配下に上げる' : '提示する'),
-                      ),
-              );
-            }),
-          const SizedBox(height: 10),
-        ],
+        _note('ポスティング・提携枠は「大リーグ移籍・提携枠」、育成で3年たった選手は「育成テンダー」の画面です（フロント → 補強）。'),
         if (app.faCases.isNotEmpty) ...[
           const Text('FA 選手との交渉', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
           const SizedBox(height: 2),
@@ -1287,7 +1213,8 @@ class _FreeAgentScreenState extends State<FreeAgentScreen> {
       backgroundColor: _bg,
       appBar: AppBar(title: const Text('自由契約・トライアウト')),
       body: ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 24), children: [
-        _note('戦力外・育成満了などで自由契約になった選手です。11月12日のトライアウトと1月15日に他球団も獲得します。1月31日までに契約がなければ引退します（FA で未契約の選手も含む）。戦力外の選手は年俸が安くなりやすい（×0.7）。'),
+        _note('どの球団とも契約していない選手です。どの球団も獲れます（他球団は11月12日のトライアウトと1月15日に獲ります）。1月31日までに契約がなければ引退します。戦力外の選手は年俸が安くなりやすい（×0.7）。\n'
+            '区分：戦力外＝球団が手放した／育成満了＝育成3年で再契約されなかった／FA 未契約＝FA で行き先がなかった／契約満了＝外国人の契約切れ（元の球団が12/14まで優先）／提携期間満了・交渉決裂・退団など'),
         if (list.isEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('自由契約の選手はいません', style: TextStyle(color: _sub))),
         ClipRRect(
           borderRadius: BorderRadius.circular(10),
@@ -1342,8 +1269,11 @@ class _RosterManageScreenState extends State<RosterManageScreen> {
       backgroundColor: _bg,
       appBar: AppBar(title: const Text('戦力外通告・育成')),
       body: ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 24), children: [
-        _note('支配下 ${RosterEngine.shihaikaCount(my)} / ${RosterEngine.maxShihaika}人、育成 ${RosterEngine.ikuseiCount(my)}人。ドラフトで指名できるのは支配下の空きの分だけです。'
-            '育成選手は2軍の試合に出られますが、1軍に上がるには支配下登録（7月31日まで）が必要です。育成契約は3年。育成枠は資金が続く限り何人でも持てます。オフシーズンには「育成再契約」（支配下→育成、育成満了→再契約）ができます。並びは「残す価値」の低い順です。'),
+        _note('支配下 ${RosterEngine.shihaikaCount(my)} / ${RosterEngine.maxShihaika}人、育成 ${RosterEngine.ikuseiCount(my)}人（上限${app.ikuseiCap(my)}人）。ドラフトで本指名できるのは支配下の空きの分だけです。並びは「残す価値」の低い順。\n'
+            '・戦力外：選手を手放します（自由契約の一覧へ。いつでも）\n'
+            '・支配下登録：育成選手を支配下へ（7月31日まで。1軍に出られるようになる）\n'
+            '・育成再契約：支配下の選手を育成として結び直します（オフだけ。支配下の枠が1つ空く）\n'
+            '・育成で通算3年の選手は、オフの「育成テンダー」（11/20〜12/1）で再契約を選びます'),
         SegmentedButton<bool>(
           segments: const [ButtonSegment(value: false, label: Text('支配下')), ButtonSegment(value: true, label: Text('育成'))],
           selected: {_ikusei},
@@ -1358,7 +1288,7 @@ class _RosterManageScreenState extends State<RosterManageScreen> {
               PlayerLine(
                 app: app,
                 p: p,
-                note: '${p.draftInfo.isEmpty ? 'プロ${p.proYears}年目' : p.draftInfo}${p.ikusei ? '　育成${p.ikuseiYears}年目${p.ikuseiYears >= 3 ? '（満了）' : ''}' : ''}　今季 ${p.isPitcher ? p.seasonStats.appsText : '${p.seasonStats.games}試合'}',
+                note: '${p.draftInfo.isEmpty ? 'プロ${p.proYears}年目' : p.draftInfo}${p.ikusei ? '　育成${p.ikuseiYears}年（通算）${p.ikuseiYears >= 3 ? '・テンダー対象' : ''}' : ''}${p.isPartner ? '　提携選手（${p.partnerUntil}年まで）' : ''}　今季 ${p.isPitcher ? p.seasonStats.appsText : '${p.seasonStats.games}試合'}',
                 trailing: Column(mainAxisSize: MainAxisSize.min, children: [
                   if (p.ikusei)
                     FilledButton(
@@ -1376,7 +1306,7 @@ class _RosterManageScreenState extends State<RosterManageScreen> {
                           context: context,
                           builder: (d) => AlertDialog(
                             title: Text('${p.registeredName}に戦力外を通告しますか？'),
-                            content: const Text('自由契約の一覧に移ります。どこの球団とも契約しなければ、1月31日を過ぎると引退します。'),
+                            content: Text('${p.registeredName}を手放し、自由契約の一覧に移します（どの球団も獲れます）。どこの球団とも契約しなければ、1月31日を過ぎると引退します。${p.ikusei ? '' : '\n支配下の枠が1つ空きます。'}'),
                             actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('やめる')), FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('通告する'))],
                           ),
                         );
@@ -1387,17 +1317,15 @@ class _RosterManageScreenState extends State<RosterManageScreen> {
                       style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: Colors.redAccent),
                       child: const Text('戦力外'),
                     ),
-                  // 育成再契約：支配下の選手、または育成満了（3年）の選手。オフシーズンだけ
-                  if (!p.ikusei || p.ikuseiYears >= 3)
+                  // 育成再契約：支配下の選手（オフシーズンだけ）。育成で3年の選手はテンダーの画面で選ぶ
+                  if (!p.ikusei)
                     TextButton(
                       onPressed: () async {
                         final ok = await showDialog<bool>(
                           context: context,
                           builder: (d) => AlertDialog(
                             title: Text('${p.registeredName}と育成再契約しますか？'),
-                            content: Text(p.ikusei
-                                ? '育成契約が満了した選手と、育成選手として結び直します（育成3年をやり直し・年俸${formatSalary(min(p.salary, 600))}）。'
-                                : 'いったん自由契約にして、育成選手として結び直します。支配下の枠が1つ空き、背番号は3桁になります（年俸${formatSalary(min(p.salary, 600))}）。1軍に戻すには支配下登録が必要です。'),
+                            content: Text('育成選手として結び直します。支配下の枠が1つ空き、背番号は3桁になります（年俸${formatSalary(min(p.salary, 600))}）。1軍に戻すには支配下登録（7月31日まで）が必要です。育成の年数は通算で数えます（今は${p.ikuseiYears}年）。'),
                             actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('やめる')), FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('再契約する'))],
                           ),
                         );
@@ -1474,7 +1402,7 @@ TxRow parseTransaction(String raw, List<Team> teams) {
       return ('提携', leave ? '退団' : '海外', const Color(0xFF0284C7));
     }
     if (s.contains('育成テンダー')) {
-      return ('テンダー', s.contains('自由契約') ? '退団' : '移籍', const Color(0xFF0284C7));
+      return ('テンダー', s.contains('自由契約') ? '退団' : (s.contains('育成で再契約') || s.contains('で支配下に')) ? '更改' : '移籍', const Color(0xFF0284C7));
     }
     if (s.contains('支配下登録')) return ('支配下', '入団', const Color(0xFF15803D));
     if (s.contains('育成契約満了')) return ('育成満了', '退団', const Color(0xFF64748B));

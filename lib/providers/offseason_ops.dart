@@ -261,15 +261,18 @@ extension OffseasonOps on AppState {
     for (final t in leagueTeams) {
       for (final p in t.players.where((p) => p.ikusei && p.ikuseiYears >= 3 && !p.isPartner)) {
         final c = <String, dynamic>{'pid': p.id, 'from': t.id, 'offers': <String, int>{}, 'match': false};
-        // 元の球団（CPU）は、見込みがあれば同じ条件で支配下に上げる
-        if (t.id != myTeamId && RosterEngine.freeSlots(t) > 0 && cpuValue(t, p) >= 52 + r.nextInt(6)) c['match'] = true;
+        // 元の球団（CPU）は、見込みがあれば同じ条件で支配下に上げる。自球団は選手ごとに選ぶ（tenderChoose。12月1日までに選ばなければ自由契約）
+        if ((t.id != myTeamId || autoMode) && RosterEngine.freeSlots(t) > 0 && cpuValue(t, p) >= 52 + r.nextInt(6)) c['match'] = true;
         tenders.add(c);
       }
     }
     _cpuTenderOffers(r);
-    final mine = tenders.where((c) => c['from'] == myTeamId).length;
+    final mine = [for (final c in tenders.where((c) => c['from'] == myTeamId)) _findPlayer('${c['pid']}')?.registeredName ?? '?'];
     if (tenders.isNotEmpty) {
-      _addNews(['育成テンダー：育成で3年を過ぎた${tenders.length}人が対象になりました${mine > 0 ? '（自球団$mine人）' : ''}。他球団が支配下契約を提示でき、12月1日に選手が選びます（フロント → 補強 → FA）']);
+      _addNews(['育成テンダー：育成で通算3年を過ぎた${tenders.length}人が対象になりました。他球団が支配下契約を提示でき、12月1日に選手が行き先を選びます（フロント → 補強 → 育成テンダー）']);
+    }
+    if (mine.isNotEmpty && !autoMode) {
+      _addNews(['育成テンダー（自球団）：${mine.join('、')}。12月1日までに、1人ずつ「支配下で再契約／育成で再契約／自由契約」を選んでください。選ばないと自由契約になります（フロント → 補強 → 育成テンダー）']);
     }
   }
 
@@ -291,14 +294,54 @@ extension OffseasonOps on AppState {
   /// テンダーで提示する年俸（支配下の最低ライン以上）
   int tenderSalary(Player p) => max(440, ((estimateSalary(p) * 0.8) / 10).round() * 10);
 
-  /// 自球団が他球団の対象選手に支配下契約を提示する／自球団の対象選手を同じ条件で支配下に上げる
+  @visibleForTesting
+  void tenderStartForTest() => _tenderStart();
+  @visibleForTesting
+  void tenderResolveForTest() => _tenderResolve();
+
+  /// 自球団の対象選手について選んだこと（'shihaika' 支配下で再契約・'ikusei' 育成で再契約・'' まだ）
+  String tenderChoice(Map<String, dynamic> c) => '${c['choice'] ?? (c['match'] == true ? 'shihaika' : '')}';
+
+  /// 自球団の育成テンダー対象で、まだ選んでいない選手
+  List<Player> get myTenderUndecided => [
+        for (final c in tenders.where((c) => c['from'] == myTeamId && tenderChoice(c).isEmpty))
+          ?_findPlayer('${c['pid']}'),
+      ];
+
+  /// 自球団の対象選手について選ぶ：'shihaika'（支配下で再契約。他球団の提示と並べて選手が選ぶ）・'ikusei'（育成で再契約。他球団の支配下の提示があれば選手はそちらを選ぶ）・
+  ///  'release'（いま自由契約にする）・''（選び直す）
+  String? tenderChoose(Map<String, dynamic> c, String choice) {
+    final my = myTeam;
+    if (my == null || c['from'] != my.id) return '自球団の対象選手ではありません';
+    final p = my.players.where((x) => x.id == c['pid']).firstOrNull;
+    if (p == null) return '選手が見つかりません';
+    switch (choice) {
+      case 'shihaika':
+        if (RosterEngine.freeSlots(my) <= 0) return '支配下の枠（${RosterEngine.maxShihaika}人）が空いていません';
+        c['match'] = true;
+        c['choice'] = 'shihaika';
+      case 'ikusei':
+        c['match'] = false;
+        c['choice'] = 'ikusei';
+      case 'release':
+        final err = releasePlayer(p, reason: '育成満了');
+        if (err != null) return err;
+        tenders.remove(c);
+      default:
+        c['match'] = false;
+        c.remove('choice');
+    }
+    updateAndSave();
+    return null;
+  }
+
+  /// 自球団が他球団の対象選手に支配下契約を提示する（自球団の対象選手は tenderChoose）
   String? tenderOffer(Map<String, dynamic> c) {
     final my = myTeam;
     if (my == null) return '球団が選ばれていません';
+    if (c['from'] == my.id) return tenderChoose(c, 'shihaika');
     if (RosterEngine.freeSlots(my) <= 0) return '支配下の枠が空いていません';
-    if (c['from'] == my.id) {
-      c['match'] = true;
-    } else {
+    {
       final p = _findPlayer('${c['pid']}');
       if (p == null) return '選手が見つかりません';
       final offers = Map<String, int>.from(c['offers'] as Map);
@@ -316,13 +359,26 @@ extension OffseasonOps on AppState {
       final from = teamById('${c['from']}');
       final p = from?.players.where((x) => x.id == c['pid']).firstOrNull;
       if (from == null || p == null || !p.ikusei) continue;
-      final options = <String, int>{...Map<String, int>.from(c['offers'] as Map), if (c['match'] == true) from.id: tenderSalary(p)};
+      final mineCase = from.id == myTeamId && !autoMode;
+      final choice = mineCase ? tenderChoice(c) : '';
+      final options = <String, int>{...Map<String, int>.from(c['offers'] as Map)..remove(from.id), if (c['match'] == true) from.id: tenderSalary(p)};
       if (options.isEmpty) {
-        // 誰も提示しなかった：自由契約（仮。仕様書 8章で未決）
+        if (choice == 'ikusei') {
+          // 自球団が育成で再契約を選び、他球団の支配下の提示もなかった：育成のまま残る（年数は通算のまま。翌年のオフもまた対象）
+          p.prevSalary = p.salary;
+          p.salary = min(p.salary, 600);
+          p.contractYears = 1;
+          logMove(p, '育成再契約', null, from);
+          _chron(currentDate, from.id, 'reg', '${_pos(p)} ${p.registeredName}(${p.age})と育成再契約。', pid: p.id, pt: '${from.name}と育成再契約。');
+          transactions.insert(0, '${_today()} ${teamShort(from)} ${p.registeredName} 育成テンダー（育成で再契約・${formatSalary(p.salary)}）');
+          _addNews(['育成テンダー：${p.registeredName}と育成で再契約しました（${formatSalary(p.salary)}。来年のオフもテンダーの対象です）']);
+          continue;
+        }
+        // 支配下・育成の再契約がなく、他球団の提示もなかった：自由契約（自球団は12月1日までに選ばなかったとき）
         RosterEngine.removePlayer(from, p);
         freeAgents.add(FreeAgent(p, from.id, '育成満了'));
         transactions.insert(0, '${_today()} ${teamShort(from)} ${p.registeredName} 育成テンダー（提示なし）で自由契約');
-        if (from.id == myTeamId) _addNews(['育成テンダー：${p.registeredName}にはどこからも提示がなく、自由契約になりました']);
+        if (from.id == myTeamId) _addNews(['育成テンダー：${p.registeredName}は${mineCase ? '12月1日までに再契約を選ばず、他球団の提示もなかったため' : 'どこからも提示がなく'}、自由契約になりました（自由契約の一覧から再び契約できます）']);
         continue;
       }
       double score(String tid, int salary) {
@@ -348,7 +404,8 @@ extension OffseasonOps on AppState {
       RosterEngine.addPlayer(to, p, pendingNumber: isBeforeOpeningDay());
       transactions.insert(0, '${_today()} 育成テンダー ${p.registeredName} ${to.id == from.id ? '${teamShort(from)}で支配下に' : '${teamShort(from)} → ${teamShort(to)}（支配下）'}（${formatSalary(p.salary)}）');
       if (from.id == myTeamId || to.id == myTeamId) {
-        _addNews(['育成テンダー：${p.registeredName}は${to.id == from.id ? '${teamShort(from)}で支配下契約' : '${teamShort(from)}から${teamShort(to)}へ支配下で移籍'}（${formatSalary(p.salary)}）']);
+        final why = mineCase && to.id != from.id ? (choice == 'ikusei' ? '育成での再契約より他球団の支配下を選び、' : choice == 'shihaika' ? '条件を比べて、' : '') : '';
+        _addNews(['育成テンダー：${p.registeredName}は$why${to.id == from.id ? '${teamShort(from)}で支配下契約' : '${teamShort(from)}から${teamShort(to)}へ支配下で移籍'}（${formatSalary(p.salary)}）']);
       }
     }
     tenders = [];
@@ -645,7 +702,30 @@ extension OffseasonOps on AppState {
     final y = d0.year;
     if (!offAfterSeason && !seasonFinished && d0.year >= startYear) return const [];
     if (!offAfterSeason) return [faDeclareDate(y), DateTime(y, 12, 31)];
-    return [faDeclareDate(y), DateTime(y, 12, 1), DateTime(y, 12, 9), DateTime(y, 12, 31)];
+    return [faDeclareDate(y), DateTime(y, 11, 20), DateTime(y, 12, 1), DateTime(y, 12, 9), DateTime(y, 12, 31)];
+  }
+
+  /// 次に止まる日まで進めると、決めないまま期限を過ぎてしまうもの（自球団。進める前の確認に使う）
+  List<String> undecidedBefore(DateTime until) {
+    if (autoMode) return const [];
+    final my = myTeam;
+    if (my == null) return const [];
+    final y = currentDate.year;
+    final out = <String>[];
+    bool passes(DateTime due) => !until.isBefore(due);
+    String names(Iterable<Player> ps) => ps.map((p) => p.registeredName).join('、');
+    if (passes(DateTime(y, 12, 1))) {
+      final t = myTenderUndecided;
+      if (t.isNotEmpty) out.add('育成テンダー：${names(t)}（選ばないと12月1日に自由契約）');
+      final post = my.players.where((p) => postingAsk[p.id] == 'ask');
+      if (post.isNotEmpty) out.add('ポスティングの希望：${names(post)}（決めないと認めずに残留。信頼は下がりません）');
+      final stay = my.players.where((p) => partnerStay.contains(p.id));
+      if (stay.isNotEmpty) out.add('提携期間満了：${names(stay)}（決めないと外国人枠で残します）');
+    }
+    if (passes(DateTime(currentDate.month >= 3 ? y + 1 : y, 3, 1)) && partnerSlots.any((s) => s['team'] == my.id)) {
+      out.add('提携枠：選手を迎えないまま3月1日を過ぎると、枠は消えます');
+    }
+    return out;
   }
 
   // ───────── スカウト・ドラフト ─────────
@@ -1189,8 +1269,9 @@ extension OffseasonOps on AppState {
       for (final p in TransferEngine.cpuReleases(t)) {
         RosterEngine.removePlayer(t, p);
         p.salary = max(p.ikusei ? 250 : 450, round50(p.salary * 0.7));
-        freeAgents.add(FreeAgent(p, t.id, p.ikusei ? '育成満了' : '戦力外'));
-        transactions.insert(0, '$year/10 ${teamShort(t)} ${p.registeredName}（${p.age}歳）${p.ikusei ? '育成契約満了' : '戦力外通告'}');
+        final done = p.ikusei && p.ikuseiYears >= 3;
+        freeAgents.add(FreeAgent(p, t.id, done ? '育成満了' : '戦力外'));
+        transactions.insert(0, '$year/10 ${teamShort(t)} ${p.registeredName}（${p.age}歳）${done ? '育成契約満了' : '戦力外通告'}');
         n++;
       }
     }
@@ -1630,6 +1711,11 @@ extension OffseasonOps on AppState {
     final my = myTeam;
     if (my == null) return '球団が選ばれていません';
     if (!canReSignIkusei) return '育成再契約はオフシーズン（シーズン終了後〜開幕前）だけです';
+    // 育成テンダーの対象（11/20〜12/1）：育成で再契約を選んだことにする（12月1日に、他球団の支配下の提示がなければ育成で残る）
+    final tc = tenders.where((c) => c['pid'] == p.id && c['from'] == my.id).firstOrNull;
+    if (tc != null) return tenderChoose(tc, 'ikusei');
+    final todayPrefix = '${currentDate.year}年${currentDate.month}月${currentDate.day}日 育成再契約で';
+    if (p.ikusei && p.moves.any((m) => m.startsWith(todayPrefix))) return 'すでに育成再契約済みです';
     if (!p.ikusei && RosterEngine.ikuseiCount(my) >= ikuseiCap(my)) return '育成選手の上限（${ikuseiCap(my)}人）に達しています';
     if (!p.ikusei) {
       final pitchers = my.players.where((x) => x.isPitcher && !x.ikusei).length, fielders = my.players.where((x) => !x.isPitcher && !x.ikusei).length;
@@ -1655,8 +1741,8 @@ extension OffseasonOps on AppState {
     return null;
   }
 
-  /// 戦力外通告（自由契約の一覧へ）
-  String? releasePlayer(Player p) {
+  /// 戦力外通告（自由契約の一覧へ。育成テンダーで自由契約を選んだときは reason: '育成満了'）
+  String? releasePlayer(Player p, {String reason = '戦力外'}) {
     final my = myTeam;
     if (my == null) return '球団が選ばれていません';
     if (p.isPartner) return '提携選手は${p.partnerUntil}年オフの提携期間満了まで自由契約・戦力外にできません';
@@ -1664,9 +1750,14 @@ extension OffseasonOps on AppState {
     if (p.isPitcher && pitchers <= 14) return '投手が足りなくなります';
     if (!p.isPitcher && fielders <= 12) return '野手が足りなくなります';
     RosterEngine.removePlayer(my, p);
-    freeAgents.add(FreeAgent(p, my.id, p.ikusei ? '育成満了' : '戦力外'));
-    transactions.insert(0, '${_today()} ${teamShort(my)} ${p.registeredName} 戦力外通告');
-    _addNews(['${p.registeredName}に戦力外を通告しました']);
+    freeAgents.add(FreeAgent(p, my.id, reason));
+    if (reason == '育成満了') {
+      transactions.insert(0, '${_today()} ${teamShort(my)} ${p.registeredName} 育成満了により自由契約');
+      _addNews(['${p.registeredName}は育成契約満了により自由契約となりました']);
+    } else {
+      transactions.insert(0, '${_today()} ${teamShort(my)} ${p.registeredName} 戦力外通告');
+      _addNews(['${p.registeredName}に戦力外を通告しました']);
+    }
     updateAndSave();
     return null;
   }
@@ -1733,6 +1824,7 @@ extension OffseasonOps on AppState {
         p.salary = sal;
         p.contractYears = years;
         p.offJoin = offseasonYear;
+        logMove(p, '再契約', null, t);
         RosterEngine.addPlayer(t, p, pendingNumber: isBeforeOpeningDay());
         transactions.insert(0, '${_today()} ${teamShort(t)} ${p.registeredName} 優先交渉で再契約（${formatSalary(sal)}・$years年）');
       } else {
@@ -1854,7 +1946,12 @@ extension OffseasonOps on AppState {
   /// 移籍の歩みを選手に残す（経歴タブ）
   void logMove(Player p, String how, Team? from, Team to) {
     final d = currentDate;
-    p.moves.add('${d.year}年${d.month}月${d.day}日 $howで${teamShort(to)}へ${from == null ? '' : '（←${teamShort(from)}）'}');
+    final fromTag = from == null ? '' : '（←${teamShort(from)}）';
+    final entry = how.endsWith('から')
+        ? '${d.year}年${d.month}月${d.day}日 $how${teamShort(to)}へ入団$fromTag'
+        : '${d.year}年${d.month}月${d.day}日 $howで${teamShort(to)}へ$fromTag';
+    if (p.moves.isNotEmpty && p.moves.last == entry) return;
+    p.moves.add(entry);
   }
 
   void midSeasonMove(Player p, Team from, Team to) {

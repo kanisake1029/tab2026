@@ -1009,6 +1009,9 @@ class AppState extends ChangeNotifier {
     return seasonFinished && draftDoneYear >= d0.year; // シーズンが終わり、ドラフト会議も済んだ
   }
 
+  /// 次に止まる日（進める前の確認に使う）
+  DateTime get nextStopDate => _nextStop();
+
   /// 「進める」ボタンに出す、次の止まる日の名前
   String nextStopLabel() {
     final d0 = DateUtils.dateOnly(currentDate);
@@ -1028,6 +1031,7 @@ class AppState extends ChangeNotifier {
     if (s.month == 10 && s.day == 31) return 'ドラフト会議（10/31）';
     if (s.month == 11 && s.day == faDeclareDate(s.year).day) return 'FA 宣言（11/${s.day}）';
     if (s.month == 12 && s.day == 9) return '現役ドラフト（12/9）';
+    if (s.month == 11 && s.day == 20 && offAfterSeason) return '育成テンダー（11/20）';
     if (s.month == 12 && s.day == 31) return 'FA 交渉の期限（12/31）';
     if (s.weekday == DateTime.monday && _offPeriod(d0)) return '次の月曜（${s.month}/${s.day}）';
     if (s.month == 12 && s.day == 1) return '契約更改（12/1）';

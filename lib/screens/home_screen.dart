@@ -441,6 +441,22 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _playToday(BuildContext context) async {
     final my = app.myMatchToday();
     if (my == null) {
+      // 決めないまま期限を過ぎるもの（育成テンダー・ポスティングなど）があれば、先に知らせる
+      final left = app.undecidedBefore(app.nextStopDate);
+      if (left.isNotEmpty) {
+        final go = await showDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: const Text('まだ決めていないことがあります'),
+            content: Text('このまま進めると、期限を過ぎます。\n\n${left.map((s) => '・$s').join('\n')}\n\n「フロント → 補強」で決められます。'),
+            actions: [
+              FilledButton(onPressed: () => Navigator.pop(c, false), child: const Text('戻って決める')),
+              TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('このまま進める')),
+            ],
+          ),
+        );
+        if (go != true) return;
+      }
       app.playNextDay();
       return;
     }

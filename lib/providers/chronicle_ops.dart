@@ -176,9 +176,10 @@ extension ChronicleOps on AppState {
     if (last.contains('提携選手')) {
       return ('提携選手として入団', '提携選手として${t.name}に入団。');
     }
-    if (last.contains('から入団')) {
-      final body = last.replaceFirst(RegExp(r'^\d{4}年\d+月\d+日\s*'), '');
-      return (body, body);
+    final fromOther = RegExp(r'^\d{4}年\d+月\d+日\s*(.+?)から(?:入団で.+?へ|.+?へ入団)$').firstMatch(last);
+    if (fromOther != null) {
+      final src = fromOther.group(1)!;
+      return ('$srcから入団', '$srcから${t.name}に入団。');
     }
     final m = RegExp(r'(?:(\d{4})年\s*)?ドラフト(育成)?(\d+(?:\.5)?)位(（譲渡）)?').firstMatch(p.draftInfo);
     if (m != null && p.moves.isEmpty) {

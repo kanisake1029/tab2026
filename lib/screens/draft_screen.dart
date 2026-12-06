@@ -242,6 +242,16 @@ class _DraftScreenState extends State<DraftScreen> with SingleTickerProviderStat
     _toVision();
   }
 
+  /// 会議が終わったあと、自球団だけ育成指名を続ける（候補のタブへ）
+  void _continueIkusei() {
+    s.continueIkusei();
+    setState(() {
+      _sel = null;
+      _shown = s.picks.length;
+    });
+    if (!_wide) _tabs.animateTo(0);
+  }
+
   void _auto() {
     s.runAll();
     setState(() => _sel = null);
@@ -287,7 +297,7 @@ class _DraftScreenState extends State<DraftScreen> with SingleTickerProviderStat
       case 'ikusei':
         return s.myTurn ? '育成ドラフト ${s.round}巡目：あなたの指名です' : '育成ドラフト：${_short(s.currentTeamId ?? '')}が指名中';
       default:
-        return 'すべての指名が終わりました。結果を確定してください';
+        return s.canContinueIkusei ? 'すべての指名が終わりました。結果を確定するか、「育成で続けて指名」で育成を続けられます' : 'すべての指名が終わりました。結果を確定してください';
     }
   }
 
@@ -490,6 +500,7 @@ class _DraftScreenState extends State<DraftScreen> with SingleTickerProviderStat
     final buttons = <Widget>[];
     if (s.stage == 'done') {
       buttons.add(TextButton(onPressed: _redo, child: const Text('やり直す')));
+      if (s.canContinueIkusei) buttons.add(OutlinedButton(onPressed: _continueIkusei, child: const Text('育成で続けて指名')));
       buttons.add(FilledButton.icon(onPressed: _finish, icon: const Icon(Icons.check), label: const Text('結果を確定する')));
     } else if (_myMove && !_caughtUp) {
       buttons.add(Text('ビジョンで発表中…（${s.picks.length - _shown}件）', style: const TextStyle(color: _sub, fontSize: 12.5)));

@@ -190,7 +190,7 @@ class _ContractScreenState extends State<ContractScreen> {
             decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
             child: Text(
               app.canEditReleaseList
-                  ? '10月1日〜シーズン終了まで「戦力外リスト」を編成できます。リストに登録した選手は、ホームの「オフシーズンへ」ボタンを押した瞬間に一括で戦力外通告されます（現在 ${app.releaseList.length}人登録中）。'
+                  ? '10月1日〜シーズン終了まで「戦力外リスト」を作れます。リストの選手は、シーズンを終えたとき（ホームの「オフシーズンへ」）にまとめて戦力外通告され、自由契約になります（いま ${app.releaseList.length}人）。すぐに手放すときは「戦力外通告・育成」の画面から。'
                   : '戦力外リストの編集は10月1日〜シーズン終了まで行えます（オフシーズン中の戦力外通告・育成再契約は「契約更改・再契約」または右上の「支配下・育成管理」から即時実行できます）。',
               style: const TextStyle(fontSize: 12, color: _sub, height: 1.5),
             ),
@@ -366,14 +366,14 @@ class _ContractScreenState extends State<ContractScreen> {
             ),
             OutlinedButton(
               onPressed: () async {
-                if (!await _confirm('${p.registeredName}を自由契約にしますか？')) return;
+                if (!await _confirm('${p.registeredName}に戦力外を通告しますか？（自由契約の一覧に移り、どの球団も獲れます。1月31日までに契約がなければ引退）')) return;
                 final err = app.releasePlayer(p);
                 if (mounted) Navigator.pop(context);
-                _toast(err ?? '${p.registeredName}を自由契約にしました');
+                _toast(err ?? '${p.registeredName}に戦力外を通告しました（自由契約）');
                 setState(() {});
               },
               style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFDC2626)),
-              child: const Text('自由契約'),
+              child: const Text('戦力外通告'),
             ),
           ],
         ]),
@@ -381,7 +381,7 @@ class _ContractScreenState extends State<ContractScreen> {
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-              '提携選手（${p.partnerMlb}・${p.partnerUntil}年オフまで）は期間中の自由契約・引退・転任・トレードはできません（年俸交渉・育成再契約は可）。',
+              '提携選手（${p.partnerMlb}・${p.partnerUntil}年オフまで）は期間中の戦力外通告・引退・転任・トレードはできません（年俸交渉・育成再契約は可）。',
               style: const TextStyle(fontSize: 11, color: _sub),
             ),
           ),

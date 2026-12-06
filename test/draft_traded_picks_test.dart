@@ -94,7 +94,10 @@ void main() {
     }
   });
 
-  test('おまかせ：★がなければ、見立ての下限で「全盛期までの年数×才能×向上心」の順。枠が9なら9人', () async {
+  test('おまかせ：★がなければ、見立ての下限で「全盛期までの年数×成長率」が基準以上の候補を大きい順に。本指名は枠（9）まで、残りは育成', () async {
+    final keep = DraftSession.myPickMin;
+    DraftSession.myPickMin = 12;
+    addTearDown(() => DraftSession.myPickMin = keep);
     final a = await app(9);
     final my = a.myTeamId;
     for (final p in a.prospects) {
@@ -104,7 +107,11 @@ void main() {
     expect(s.myMainCap, 9);
     s.runAll();
     final main = s.picks.where((p) => p.teamId == my && !p.ikusei).toList();
-    expect(main.length, 9);
+    final all = s.picks.where((p) => p.teamId == my).toList();
+    expect(all.every((p) => s.myValue(p.prospect) >= DraftSession.myPickMin), isTrue, reason: '基準以上だけ');
+    expect(main.length, lessThanOrEqualTo(9));
+    // ignore: avoid_print
+    print('本指名 ${main.length} 育成 ${all.length - main.length}  基準以上で残った自球団の候補 ${s.pool.where((p) => p.knownTo(my) && s.myValue(p) >= DraftSession.myPickMin).length}');
     // 2位以降の指名は、その時点で残っていた候補の中で順位がいちばん上
     final rest = main.where((p) => p.round >= 2 && !p.comp).toList();
     for (final pk in rest) {
@@ -112,13 +119,16 @@ void main() {
     }
     final ranks = [for (final pk in rest) s.myRank(pk.prospect)];
     // ignore: avoid_print
-    print([for (final pk in rest) '${pk.prospect.player.age}歳 才${pk.prospect.talentLo} 向${pk.prospect.ambitionLo} ${s.myRank(pk.prospect).round()}']);
+    print([for (final pk in rest) '${pk.prospect.player.age}歳 才${pk.prospect.talentLo} 向${pk.prospect.ambitionLo} ${s.myValue(pk.prospect).toStringAsFixed(1)}']);
     for (var i = 1; i < ranks.length; i++) {
       expect(ranks[i], lessThanOrEqualTo(ranks[i - 1]), reason: '大きい順');
     }
   });
 
   testWidgets('ビジョン：譲渡された2位は、元の球団の枠に「→ 自球団（譲渡）」で出る', (tester) async {
+    final keep = DraftSession.myPickMin;
+    DraftSession.myPickMin = 0; // 表示だけを見る（基準で指名が減らないように）
+    addTearDown(() => DraftSession.myPickMin = keep);
     late AppState a;
     await tester.runAsync(() async => a = await app(12));
     final my = a.myTeamId;
@@ -149,5 +159,68 @@ void main() {
     expect(find.descendant(of: card, matching: find.text(teamShort(ta))), findsOneWidget);
     expect(tester.takeException(), isNull);
     expect(DraftPick(2, my, a.prospects.first, traded: true, fromTeamId: ta.id).slotTeamId, ta.id);
+  });
+
+  test('おまかせ：譲渡された指名権で取る分は、自球団の枠の10人に数えない', () async {
+    final keep = DraftSession.myPickMin;
+    DraftSession.myPickMin = 0; // 人数だけを見る
+    addTearDown(() => DraftSession.myPickMin = keep);
+    final a = await app(20);
+    final my = a.myTeamId;
+    final others = a.leagueTeams.where((t) => t.id != my).toList();
+    a.pickOwner = {for (final rd in [2, 3, 4, 5]) '$rd|${others[0].id}': my, '2|${others[4].id}': my};
+    final s = a.createDraftSession();
+    s.runAll();
+    final main = s.picks.where((p) => p.teamId == my && !p.ikusei).toList();
+    // ignore: avoid_print
+    print([for (final p in main) p.label]);
+    expect(main.where((p) => !p.traded).length, 10);
+    expect(main.where((p) => p.traded).length, 5);
+  });
+
+  test('おまかせで会議が終わったあとも、自球団だけ育成の続きを指名できる', () async {
+    final a = await app(12);
+    final my = a.myTeamId;
+    final s = a.createDraftSession();
+    s.runAll();
+    expect(s.stage, 'done');
+    final before = s.picks.where((p) => p.teamId == my && p.ikusei).toList();
+    final others = s.picks.where((p) => p.teamId != my).length;
+    expect(s.canContinueIkusei, isTrue);
+    s.continueIkusei();
+    expect(s.stage, 'ikusei');
+    expect(s.currentTeamId, my, reason: 'すぐ自球団の番');
+    for (var i = 0; i < 3; i++) {
+      expect(s.myTurn, isTrue);
+      s.pick(s.pool.firstWhere((p) => p.knownTo(my)));
+    }
+    s.pass();
+    expect(s.stage, 'done');
+    final after = s.picks.where((p) => p.teamId == my && p.ikusei).toList();
+    expect(after.length, before.length + 3);
+    expect(s.picks.where((p) => p.teamId != my).length, others, reason: 'ほかの球団は指名しない');
+    final lastBefore = before.isEmpty ? 0 : before.map((p) => p.round).reduce((x, y) => x > y ? x : y);
+    expect(after.skip(before.length).every((p) => p.round > lastBefore), isTrue, reason: '続きの巡');
+  });
+
+  testWidgets('会議のあとの「育成で続けて指名」ボタン', (tester) async {
+    late AppState a;
+    await tester.runAsync(() async => a = await app(12));
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 2.6;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(home: DraftScreen(appState: a)));
+    await tester.pump();
+    await tester.tap(find.text('残りをおまかせ'));
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.tap(find.text('育成で続けて指名'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.textContaining('育成ドラフト'), findsWidgets);
+    expect(find.text('育成指名を終える'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
