@@ -9,6 +9,7 @@ import 'editor_screen.dart';
 import 'settings_screen.dart';
 import 'balance_lab_screen.dart';
 import '../ai/ai_settings_panel.dart';
+import '../services/bgm_service.dart';
 
 /// 設定・編集（デザイン案B：左メニュー＋右に中身）
 ///  左：編集（リーグ編成・チーム・選手編集）／データ（固有12を初期状態に戻す）／開発者オプション
@@ -101,7 +102,7 @@ class _SettingsMenuScreenState extends State<SettingsMenuScreen> {
         ('編集', _Item.league, 'リーグ編成', '各リーグの6球団を選ぶ'),
         ('', _Item.editor, 'チーム・選手編集', '能力・持ち球・年俸／新しいチーム'),
         ('', _Item.leagueRules, 'リーグ規定', '試合数・DH・外国人枠（オフに変更）'),
-        ('', _Item.rules, 'ゲームの設定', 'オーナーによる解任'),
+        ('', _Item.rules, 'ゲームの設定', 'BGM・オーナーによる解任'),
         ('', _Item.lab, 'バランス検証', '投球・打球・守備・走塁・環境を試合の写しで確かめる'),
         ('データ', _Item.backupOut, 'バックアップを書き出す', 'セーブデータをファイルに保存'),
         ('', _Item.backupIn, 'バックアップを読み込む', '保存したファイルから復元'),
@@ -127,7 +128,9 @@ class _SettingsMenuScreenState extends State<SettingsMenuScreen> {
       case _Item.rules:
         return ListView(padding: const EdgeInsets.all(16), children: [
           const Text('ゲームの設定', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
+          const _BgmSettingsSection(),
+          const Divider(height: 28),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('オーナーによる解任'),
@@ -295,5 +298,125 @@ class _SettingsMenuScreenState extends State<SettingsMenuScreen> {
         ]),
       );
     });
+  }
+}
+
+class _BgmSettingsSection extends StatelessWidget {
+  const _BgmSettingsSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final bgm = BgmService.instance;
+    return ListenableBuilder(
+      listenable: bgm,
+      builder: (context, _) {
+        final playing = bgm.trackById(bgm.currentTrackId);
+        return Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.music_note, size: 20),
+                    const SizedBox(width: 6),
+                    const Text('BGM', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                    const Spacer(),
+                    if (bgm.mode != BgmMode.off && playing != null)
+                      Flexible(
+                        child: Text(
+                          '再生中: ${playing.title}',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<BgmMode>(
+                    segments: const [
+                      ButtonSegment(value: BgmMode.off, label: Text('OFF'), icon: Icon(Icons.volume_off, size: 16)),
+                      ButtonSegment(value: BgmMode.single, label: Text('1曲'), icon: Icon(Icons.repeat_one, size: 16)),
+                      ButtonSegment(value: BgmMode.shuffle, label: Text('シャッフル'), icon: Icon(Icons.shuffle, size: 16)),
+                    ],
+                    selected: {bgm.mode},
+                    onSelectionChanged: (s) {
+                      if (s.isNotEmpty) bgm.setMode(s.first);
+                    },
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    const Text('音量', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    Expanded(
+                      child: Slider(
+                        value: bgm.volume,
+                        min: 0.0,
+                        max: 1.0,
+                        divisions: 20,
+                        label: '${(bgm.volume * 100).round()}%',
+                        onChanged: bgm.mode == BgmMode.off ? null : (v) => bgm.setVolume(v),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 38,
+                      child: Text(
+                        '${(bgm.volume * 100).round()}%',
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+                if (bgm.mode == BgmMode.shuffle && bgm.tracks.length > 1) ...[
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: () => bgm.playNextShuffle(),
+                      icon: const Icon(Icons.skip_next, size: 18),
+                      label: const Text('次の曲へ'),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 4),
+                Text(
+                  bgm.mode == BgmMode.single ? '再生する曲（タップで選択・ループ再生）' : '収録曲（タップでその曲を1曲リピート）',
+                  style: const TextStyle(fontSize: 12, color: Colors.black54, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 4),
+                for (final t in bgm.tracks)
+                  ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                    leading: Icon(
+                      bgm.mode != BgmMode.off && bgm.currentTrackId == t.id
+                          ? Icons.graphic_eq
+                          : (bgm.mode == BgmMode.single && bgm.selectedTrackId == t.id ? Icons.radio_button_checked : Icons.music_note_outlined),
+                      size: 20,
+                      color: bgm.mode != BgmMode.off && bgm.currentTrackId == t.id ? Theme.of(context).colorScheme.primary : Colors.black54,
+                    ),
+                    title: Text(
+                      t.title,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: bgm.mode != BgmMode.off && bgm.currentTrackId == t.id ? FontWeight.w800 : FontWeight.w500,
+                      ),
+                    ),
+                    trailing: bgm.mode == BgmMode.single && bgm.selectedTrackId == t.id
+                        ? const Icon(Icons.check, size: 18)
+                        : null,
+                    onTap: () => bgm.selectTrack(t.id),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 }

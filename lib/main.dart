@@ -7,11 +7,13 @@ import 'providers/app_state.dart';
 import 'screens/schedule_screen.dart';
 import 'screens/hub_screens.dart';
 import 'widgets/player_avatar.dart';
+import 'services/bgm_service.dart';
 import 'utils/standings.dart' show teamColor;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await FaceSet.instance.load(); // 選手の顔アイコンのセット
+  await BgmService.instance.init(); // BGM の初期化と再生開始
   // 顔アイコンのユニフォーム：選手の球団の色とロゴ（いま開いているプレイデータ）
   FaceSet.instance.uniformOf = (p) {
     final app = currentApp;
