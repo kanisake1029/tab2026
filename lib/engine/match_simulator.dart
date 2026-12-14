@@ -84,10 +84,10 @@ class MatchSimulator {
   /// 打者の物差しのずれ（打者の能力だけ、これだけ高く扱う。投手と同じ数字でもリーグ平均の打率になるように）
   static double batAnchorShift = 50;
   /// ミート → 計算上のミート：72 のとき meetBase、1 あたり levelGainMeet（2026-12-13：以前は 0.3 で、ミートの差がほとんど出なかった）
-  ///  2026-12-15：0.5 → 0.9（72〜80）、meetBase 76 → 80。ミートが打率に効かず、打率がパワーで決まっていた（相関 ミート 0.10・パワー 0.78）
-  static double levelGainMeet = 0.9, meetBase = 80;
+  ///  2026-12-15：0.5 → 1.15（72〜80）、meetBase 76 → 78（72 より下は 0.25）。ミートが打率に効かず、打率がパワーで決まっていた（相関 ミート 0.10・パワー 0.78）
+  static double levelGainMeet = 1.15, meetBase = 78;
   /// 平均より低い側の傾き（ゆるやかに。60 の打者が打てなさすぎないように。2026-12-15）
-  static double levelGainMeetLow = 0.4, levelGainPowLow = 0.9;
+  static double levelGainMeetLow = 0.25, levelGainPowLow = 0.9;
   /// ミート 80 より上の傾き（上ほどゆるやかに。打撃の表の 90・100 が伸びすぎないように。2026-12-15）
   static double levelGainMeetHigh = 0.5;
   /// 選球眼の「見え方」（球種の見極め・曲がりの追い方・予測のぶれ）の基準：この分だけ低く扱う（2026-12-14：以前の 60 の効きを 70 に）
