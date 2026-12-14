@@ -243,9 +243,15 @@ class GrowthEngine {
   /// 弾道の経験値成長倍率：パワーが高いほど弾道が上がりやすい（パワー55付近で×1.0、100で×1.70）
   static double trajectoryPowerMult(int power) => (0.65 + (power - 30) * 0.015).clamp(0.55, 1.70);
 
+  /// ゲームの中で入団した選手（ドラフトなど）の守備（捕球・肩・送球・守備位置の適性）の伸びやすさ。
+  ///  入団した選手の守備が、同じ年齢の初期の選手より 4〜7 低いまま育ち、入れ替わるほどリーグの守備が弱くなって打率が上がっていた（2026-12-15。20年検証で 9年目から .28 台）
+  static double draftFieldMult = 1.6;
+  static bool isFieldKey(String k) => k == 'catchSkill' || k == 'arm' || k == 'throwAccuracy' || k.startsWith('field');
+
   /// EXP を足し（マイナスなら引き）、必要量ごとに能力を上げ下げする。変化した量を返す
   static int addExp(Player p, GrowthStat s, double amount) {
     if (amount == 0) return 0;
+    if (amount > 0 && p.joinedInGame && isFieldKey(s.key)) amount *= draftFieldMult;
     final effAmount = amount <= 0
         ? amount
         : s.key == 'trajectoryVal'

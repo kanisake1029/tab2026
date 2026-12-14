@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   test('long', () async {
     const vc = String.fromEnvironment('VC'); if (vc.isNotEmpty) GrowthEngine.veloCost = double.parse(vc);
+    const dfm = String.fromEnvironment('DFM'); if (dfm.isNotEmpty) GrowthEngine.draftFieldMult = double.parse(dfm);
     SharedPreferences.setMockInitialValues({});
     final a = AppState(AppDatabase(NativeDatabase.memory()));
     while (!a.loaded) { await Future.delayed(const Duration(milliseconds: 10)); }
