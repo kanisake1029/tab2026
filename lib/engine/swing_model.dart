@@ -155,12 +155,18 @@ class SwingModel {
   static double aimPercK = 0.58;
   /// ミートが高いほど、振り始めたあとも手元で合わせて、見えた位置へ正確にバットを運べる（計算上のミート 76 を基準に1ごと。2026-12-13）。
   ///  選球眼は「どこを通るかの見え方（振る・見送る）」、ミートは「そこへバットを運ぶ正確さ」
-  static double aimMeetK = 0.015;
+  static double aimMeetK = 0.025; // 2026-12-15：0.015 → 0.025
   /// スイングの軌道：前で捉える（早い）ほどバットは上を向き、差し込まれる（遅い）ほどまだ下を向いている（度／秒。0.01秒で attDt×0.01 度）。
   ///  引っ張った打球が上がって本塁打になりやすく、流した打球は上がりにくい（2026-12-13）
   static double attDt = 400;
+  /// スイングの速い打者ほど、バットが下から入って打球が上がる（計算上のパワー 60 を基準に1ごと：attPowK 度・狙う高さ eyPowK m。角度は ±attPowMax 度まで）。
+  ///  速さで強くなった分が、ゴロのヒットより本塁打・フライに回る（2026-12-15：打率がミートよりパワーで決まりすぎていた）
+  static double attPowK = 0.25, eyPowK = 0, attPowMax = 5;
   /// 強振（計算上のパワー 70 より上）1ごとに、タイミングと芯のぶれが増える割合
   static double powSpreadK = 0.021;
+  /// 制御を超える強振：計算上のパワーが計算上のミートを gapOff より上回るとき、1ごとにタイミング・芯・狙いのぶれが gapK 増える。
+  ///  ミートがパワーに追いついている打者は、速いスイングをそのまま芯に運べる（2026-12-15）
+  static double gapK = 0.08, gapOff = 0;
   static double aimSpread(int meet) => aimPercK * (1 - (meet - 76) * aimMeetK).clamp(0.35, 1.7);
   /// 予測のぶれが、見られる時間（viewMul）の何乗で増えるか
   static double percPow = 1.5;
@@ -272,7 +278,9 @@ class SwingModel {
     }
     final dtRaw = p.time - p.time * p.speedKmh / vExp; // ＋＝球が予想より遅い → 打者は早い
     // 強振（高パワー）ほどスイングが大きくなり芯・タイミングのブレがわずかに増える（パワー系がアベレージ型になりすぎるのを防止）
-    final powSpread = 1.0 + m.max(0, b.power - 70) * powSpreadK;
+    final gap = 1.0 + m.max(0, b.power - b.meet - gapOff) * gapK;
+    final powSpread = (1.0 + m.max(0, b.power - 70) * powSpreadK) * gap;
+    aimErr = aimErr * gap;
     final sigT = (0.0122 - (b.meet - 60) * 0.00018).clamp(0.0038, 0.022) * noiseScale * timingScale * powSpread * (twoStrikes ? 0.9 : 1.0) * vMul;
     // 残るずれには上限がある（違うと気づけば、手を残して合わせにいける）
     var dtCap = misread ? misCap : idCap;
@@ -299,7 +307,7 @@ class SwingModel {
     vBat *= 1 - frontLoss * front;
     if (dt.abs() > 0.06) vBat *= 0.85; // 大きく崩されると当てにいくだけ
     final zPlate = 0.75 + p.zoneZ * 0.28;
-    final attack = (Spec.bat ? Spec.attack(b.traj) : 3.0 + (b.traj - 1) * 3.0) + (0.75 - zPlate) * 14 + launchBias * 0.5 + (dt * attDt).clamp(-8.0, 8.0);
+    final attack = (Spec.bat ? Spec.attack(b.traj) : 3.0 + (b.traj - 1) * 3.0) + (0.75 - zPlate) * 14 + launchBias * 0.5 + (dt * attDt).clamp(-8.0, 8.0) + ((b.power - 60) * attPowK).clamp(-attPowMax, attPowMax);
     final vBall = p.vel.length;
     // ── 高さのずれ（＋＝バットがボールの中心より下）──
     // 打者がボールを見て合わせられる最後の時間：キレがあるほど曲がり始めが遅く、合わせる時間が短い（変化の効きが大きい）
@@ -331,7 +339,7 @@ class SwingModel {
     eyLate *= track;
     final descend = vBall * m.sin(-p.vaa * deg); // ボールの落ちる速さ（m/s）
     final eyTiming = dt * (descend - vBat * m.sin(attack * deg)) * 0.5;
-    final aim = (Spec.bat ? Spec.eyTarget(b.traj) : aimBase + (b.traj - 2) * 0.002) + launchBias * 0.0008;
+    final aim = (Spec.bat ? Spec.eyTarget(b.traj) : aimBase + (b.traj - 2) * 0.002) + launchBias * 0.0008 + (b.power - 60) * eyPowK;
     // 球威：芯を外しやすい（70 を基準に1ごとに stuffK）
     final stuffMul = pure ? 1.0 : (1 + (p.stuff - 74) * stuffK).clamp(0.75, 1.35);
     // 変化量：小〜中くらいの変化は当たるが芯を外す（山形。大きい変化は空振りで効き、当たれば芯ずれは小さめ）。キレも芯を外す

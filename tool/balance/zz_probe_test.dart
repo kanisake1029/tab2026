@@ -53,6 +53,7 @@ void main() { test('probe', () async {
   MatchSimulator.eyeHitK = d(const String.fromEnvironment('EHK'), MatchSimulator.eyeHitK);
   MatchSimulator.levelGainMeetLow = d(const String.fromEnvironment('GML'), MatchSimulator.levelGainMeetLow); MatchSimulator.levelGainPowLow = d(const String.fromEnvironment('GPL'), MatchSimulator.levelGainPowLow);
   MatchSimulator.levelGainMeet = d(const String.fromEnvironment('GM'), MatchSimulator.levelGainMeet);
+  MatchSimulator.levelGainMeetHigh = d(const String.fromEnvironment('GMH'), MatchSimulator.levelGainMeetHigh);
   MatchSimulator.meetBase = d(const String.fromEnvironment('MB'), MatchSimulator.meetBase);
   MatchSimulator.levelGainPow = d(const String.fromEnvironment('GP'), MatchSimulator.levelGainPow);
   Spec.batA = d(const String.fromEnvironment('BATA'), Spec.batA);
@@ -68,6 +69,10 @@ void main() { test('probe', () async {
   Spec.sigEyBase = d(const String.fromEnvironment('SEY'), Spec.sigEyBase);
   SwingModel.powSpreadK = d(const String.fromEnvironment('PWS'), SwingModel.powSpreadK);
   SwingModel.breakResid0 = d(const String.fromEnvironment('BR'), SwingModel.breakResid0);
+  SwingModel.attPowK = d(const String.fromEnvironment('APW'), SwingModel.attPowK);
+  SwingModel.eyPowK = d(const String.fromEnvironment('EPW'), SwingModel.eyPowK);
+  SwingModel.gapK = d(const String.fromEnvironment('GK'), SwingModel.gapK);
+  SwingModel.gapOff = d(const String.fromEnvironment('GO'), SwingModel.gapOff);
   SwingModel.attDt = d(const String.fromEnvironment('ADT'), SwingModel.attDt);
   List<double> ls(String v, List<double> o) => v.isEmpty ? o : v.split('/').map(double.parse).toList();
   MatchSimulator.chaseTable = ls(const String.fromEnvironment('CH'), MatchSimulator.chaseTable);

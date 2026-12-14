@@ -80,13 +80,16 @@ class MatchSimulator {
   /// パワーの効き（固定の物差しのとき。本塁打の差をミートより大きく：60 で年5本、100 で60本）
   /// 直球の浮き・沈みへの慣れ：この投手の直球を1球見るごとに rideAdapt、最大 rideAdaptMax だけ差が縮む
   static double rideAdapt = 0.08, rideAdaptMax = 0.6;
-  static double levelGainPow = 1.85; // （打撃の表に合わせ直し。2026-12-14。tool/balance/zz_batting_table_test.dart）。以前のメモ： パワー → バットの速さの傾き（2026-12-11 第4段：本塁打 60→5本 … 100→60本 に合わせた）
+  static double levelGainPow = 0.8; // 2026-12-15：1.85 → 0.8。パワーの差はスイングの速さより、打球の角度（SwingModel.attPowK）と強振のぶれ（gapK）で出す。以前（2026-12-14）は 1.85。以前のメモ： パワー → バットの速さの傾き（2026-12-11 第4段：本塁打 60→5本 … 100→60本 に合わせた）
   /// 打者の物差しのずれ（打者の能力だけ、これだけ高く扱う。投手と同じ数字でもリーグ平均の打率になるように）
   static double batAnchorShift = 50;
   /// ミート → 計算上のミート：72 のとき meetBase、1 あたり levelGainMeet（2026-12-13：以前は 0.3 で、ミートの差がほとんど出なかった）
-  static double levelGainMeet = 0.5, meetBase = 76;
+  ///  2026-12-15：0.5 → 0.9（72〜80）、meetBase 76 → 80。ミートが打率に効かず、打率がパワーで決まっていた（相関 ミート 0.10・パワー 0.78）
+  static double levelGainMeet = 0.9, meetBase = 80;
   /// 平均より低い側の傾き（ゆるやかに。60 の打者が打てなさすぎないように。2026-12-15）
-  static double levelGainMeetLow = 0.2, levelGainPowLow = 0.9;
+  static double levelGainMeetLow = 0.4, levelGainPowLow = 0.9;
+  /// ミート 80 より上の傾き（上ほどゆるやかに。打撃の表の 90・100 が伸びすぎないように。2026-12-15）
+  static double levelGainMeetHigh = 0.5;
   /// 選球眼の「見え方」（球種の見極め・曲がりの追い方・予測のぶれ）の基準：この分だけ低く扱う（2026-12-14：以前の 60 の効きを 70 に）
   static int eyeShift = 10;
   /// 選球眼が「見え方」（打つほう）に効く強さ。1 だと、選球眼だけでリーグの打率が大きく動く（平均 60→75 で +.015）ので弱める。四球（見送る力）には関係しない
@@ -1194,7 +1197,7 @@ class MatchSimulator {
         final double gain = !levelCenter ? 1.0 : (plv > blv ? levelGainP : levelGain);
         int bE(num x) => (60 + (x - lvC + batAnchorShift) * (x >= lvC - batAnchorShift ? levelGain : gain) + bClutchBonus).round().clamp(1, 100);
         int pE(num x) => (60 + (x - lvC) * gain + pClutchBonus).round().clamp(1, 100);
-        bMeet = levelCenter ? (meetBase + (bMeet - 72) * (bMeet < 72 ? levelGainMeetLow : levelGainMeet) + bClutchBonus).round().clamp(1, 100) : bE(bMeet); bPower = levelCenter ? (60 + (bPower - lvC) * (bPower < lvC ? levelGainPowLow : levelGainPow) + bClutchBonus).round().clamp(1, 115) : bE(bPower); 
+        bMeet = levelCenter ? (meetBase + (bMeet < 72 ? (bMeet - 72) * levelGainMeetLow : min(bMeet - 72, 8) * levelGainMeet + max(0, bMeet - 80) * levelGainMeetHigh) + bClutchBonus).round().clamp(1, 100) : bE(bMeet); bPower = levelCenter ? (60 + (bPower - lvC) * (bPower < lvC ? levelGainPowLow : levelGainPow) + bClutchBonus).round().clamp(1, 115) : bE(bPower); 
         final int eyeRaw = (bEye + bClutchBonus).clamp(1, 100); // ボール球を見送る力は、能力の数字そのもので決まる（chaseOf）
         bEye = bE(levelCenter ? (60 + (bEye - 60) * eyeHitK).round() - eyeShift : bEye);
         // 制球は物差しで写さず、そのままの値で投げる（ずれの大きさが制球の数字そのもので決まる。2026-12-10）
