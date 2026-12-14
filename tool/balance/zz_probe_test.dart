@@ -44,7 +44,7 @@ void main() { test('probe', () async {
     if (!p.isPitcher) p.catchSkill = (p.catchSkill + agC).clamp(1, 100);
     if (p.isPitcher && agV != 0) { p.velocity = p.velocity + agV; for (final x in p.pitches) { x.sharpness = x.sharpness; } }
   } }
-  final out = File('probe.txt')..writeAsStringSync('');
+  final out = File(const String.fromEnvironment('OUT', defaultValue: 'probe.txt'))..writeAsStringSync('');
   Spec.batA = Spec.batA;
   const ea = String.fromEnvironment('EYA'), at = String.fromEnvironment('ATTA');
   if (ea.isNotEmpty) Spec.eyA = double.parse(ea);
