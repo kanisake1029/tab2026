@@ -164,7 +164,7 @@ class SwingModel {
   static double attPowK = 0.25, eyPowK = 0, attPowMax = 5;
   /// 強振（計算上のパワー 70 より上）1ごとに、タイミングと芯のぶれが増える割合
   static double powSpreadK = 0.021;
-  /// 制御を超える強振：計算上のパワーが計算上のミートを gapOff より上回るとき、1ごとにタイミング・芯・狙いのぶれが gapK 増える。
+  /// 制御を超える強振：計算上のパワーが計算上のミートを gapOff より上回るとき、1ごとに芯（上下・長さ方向）と狙いのぶれが gapK 増える。
   ///  ミートがパワーに追いついている打者は、速いスイングをそのまま芯に運べる（2026-12-15）
   static double gapK = 0.08, gapOff = 0;
   static double aimSpread(int meet) => aimPercK * (1 - (meet - 76) * aimMeetK).clamp(0.35, 1.7);
@@ -278,8 +278,9 @@ class SwingModel {
     }
     final dtRaw = p.time - p.time * p.speedKmh / vExp; // ＋＝球が予想より遅い → 打者は早い
     // 強振（高パワー）ほどスイングが大きくなり芯・タイミングのブレがわずかに増える（パワー系がアベレージ型になりすぎるのを防止）
+    // 制御を超える強振は、バットを思った高さ・場所へ運べない（芯・狙いのぶれ）。タイミングは変えない（振り遅れが増えると、流し打ちの本塁打が引っ張りより多くなった）
     final gap = 1.0 + m.max(0, b.power - b.meet - gapOff) * gapK;
-    final powSpread = (1.0 + m.max(0, b.power - 70) * powSpreadK) * gap;
+    final powSpread = 1.0 + m.max(0, b.power - 70) * powSpreadK;
     aimErr = aimErr * gap;
     final sigT = (0.0122 - (b.meet - 60) * 0.00018).clamp(0.0038, 0.022) * noiseScale * timingScale * powSpread * (twoStrikes ? 0.9 : 1.0) * vMul;
     // 残るずれには上限がある（違うと気づけば、手を残して合わせにいける）
@@ -345,7 +346,7 @@ class SwingModel {
     // 変化量：小〜中くらいの変化は当たるが芯を外す（山形。大きい変化は空振りで効き、当たれば芯ずれは小さめ）。キレも芯を外す
     final bs = p.brk / brkPeak;
     final brkMul = guessed && !pure ? (1 + brkConK * bs * m.exp(1 - bs)) * (1 + (p.sharp - 60) * sharpConK).clamp(0.85, 1.2) : 1.0;
-    final sigY = (Spec.bat ? Spec.sigEy(b.meet) : (0.016 + (100 - b.meet) * 0.00025) * noiseScale * contactScale) * powSpread * (1 + edge * 0.9).clamp(0.65, 3.0) * stuffMul * brkMul * p.odd * (pure ? 1.0 : (1 + (p.heavy - 60) * heavyConK).clamp(0.9, 1.1)) * skill * m.pow(vMul, veloContact) * (p.fastLike && !pure ? fastSigK : 1.0);
+    final sigY = (Spec.bat ? Spec.sigEy(b.meet) : (0.016 + (100 - b.meet) * 0.00025) * noiseScale * contactScale) * powSpread * gap * (1 + edge * 0.9).clamp(0.65, 3.0) * stuffMul * brkMul * p.odd * (pure ? 1.0 : (1 + (p.heavy - 60) * heavyConK).clamp(0.9, 1.1)) * skill * m.pow(vMul, veloContact) * (p.fastLike && !pure ? fastSigK : 1.0);
     // 予測のぶれ：予測が実際より低ければ、バットは低く出る（＝ボールの中心より下を叩く：＋）
     final ey = aim + eyLate + eyTiming + aimErr.z + _g(rnd) * sigY - (pure ? (p.heavy - 60) * heavyEy : 0.0) - frontTop * front;
     // ── 長さ方向（＋＝先）── ゾーンの x の＋は三塁側＝右打者の内角（Zone.worldX は −x）
@@ -354,7 +355,7 @@ class SwingModel {
         ? 0.5 * (p.aLate.x - p.guessALate.x) * tRem * tRem * latePow * (b.lefty ? -1 : 1) * misExK
         : 0.5 * p.aLate.x * tRem * tRem * latePow * (b.lefty ? -1 : 1) * (p.fastLike ? 0 : 1) * (guessed ? resid * (p.guessSame ? knownMul : 1.0) * skill * (residBias + residSpread * _g(rnd)) : 1.0);
     final exRide = 0.5 * p.aRide.x * tRem * tRem * (b.lefty ? -1 : 1);
-    final ex = outside * 0.09 + exLate + exRide + aimErr.x + _g(rnd) * (Spec.bat ? Spec.sigEx(b.meet) : (0.02 + (100 - b.meet) * 0.0002) * noiseScale);
+    final ex = outside * 0.09 + exLate + exRide + aimErr.x + _g(rnd) * gap * (Spec.bat ? Spec.sigEx(b.meet) : (0.02 + (100 - b.meet) * 0.0002) * noiseScale);
     // ── 横の向き（＋＝右翼側）とスイング円弧の幾何学・加速プロファイル ──
     final pullSign = b.lefty ? 1.0 : -1.0;
     final beta = pullSign * (b.pull * 8 + (-outside) * 10 + dt * 2200) + betaBias;
