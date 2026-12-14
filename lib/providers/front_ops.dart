@@ -5,9 +5,24 @@ extension FrontOps on AppState {
   /// 施設の効果を試合・回復の計算に渡す（読み込み時・投資後）。改修した球場も作っておく（試合の写しの 3D で使う）
   void _syncFacilities() {
     ConditionEngine.medicalLevel = {for (final t in teams) t.id: finOf(t).fac('medical')};
+    _updateLeagueRate();
+    final lt = leagueTeams;
+    FacilityEngine.leagueBio = lt.isEmpty ? 0 : lt.fold(0, (s, t) => s + finOf(t).fac('bio')) / lt.length;
     for (final t in teams) {
       t.park;
     }
+  }
+
+  /// 年度替わり：全球団のすべての施設が 1 Lv 下がる（Lv を保つには、毎年、今の Lv の費用を払い直す）
+  void _decayFacilities() {
+    for (final t in teams) {
+      final f = finOf(t);
+      final down = FacilityEngine.decay(f.facilities);
+      if (t.id == myTeamId && down.isNotEmpty) {
+        _addNews(['施設が古くなり 1 Lv 下がりました（${[for (final k in down) '${FacilityEngine.byKey(k).name} Lv${f.fac(k)}'].join('・')}）。フロントの「施設」で改修できます']);
+      }
+    }
+    _syncFacilities();
   }
 
   /// 施設を 1 Lv 上げる（自球団）。できなければ理由
@@ -100,24 +115,25 @@ extension FrontOps on AppState {
     return null;
   }
 
-  /// CPU 球団の施設投資（12月1日）：資金に余裕があれば、いちばん安い次の Lv を 1 つ
+  /// CPU 球団の施設投資（12月1日）：資金に余裕があるあいだ、いちばん安い次の Lv から順に（毎年 1 Lv 下がるので、1つずつでは保てない）
   void _cpuInvest(DateTime d) {
     for (final t in teams) {
       if (t.id == myTeamId) continue;
       final f = finOf(t);
-      if (f.funds < 1200000) continue; // 120億円より多いときだけ
-      String? best;
-      int bestCost = 1 << 30;
-      for (final fac in FacilityEngine.all) {
-        final c = FacilityEngine.nextCost(fac.key, f.fac(fac.key));
-        if (c != null && c < bestCost) {
-          best = fac.key;
-          bestCost = c;
+      while (f.funds >= 1200000) { // 120億円より多いときだけ
+        String? best;
+        int bestCost = 1 << 30;
+        for (final fac in FacilityEngine.all) {
+          final c = FacilityEngine.nextCost(fac.key, f.fac(fac.key));
+          if (c != null && c < bestCost) {
+            best = fac.key;
+            bestCost = c;
+          }
         }
+        if (best == null || f.funds - bestCost < 800000) break;
+        f.add('施設投資', -bestCost);
+        f.facilities[best] = f.fac(best) + 1;
       }
-      if (best == null || f.funds - bestCost < 800000) continue;
-      f.add('施設投資', -bestCost);
-      f.facilities[best] = f.fac(best) + 1;
     }
     _syncFacilities();
   }
@@ -151,7 +167,7 @@ extension EquipOps on AppState {
       final pa = s.plateAppearances + c.plateAppearances;
       final kRate = pa == 0 ? 0.0 : (s.strikeouts + c.strikeouts) / pa;
       final hrRate = pa == 0 ? 0.0 : (s.homeRuns + c.homeRuns) / pa;
-      final contact = (p.contactLeft + p.contactRight) / 2;
+      final contact = p.contact;
       if (p.canBat && !p.isPitcher) {
         final b = p.bat;
         if ((pa >= 150 ? kRate > 0.22 : contact < 52 && p.eye < 55) && b.balance != 'カウンター') {

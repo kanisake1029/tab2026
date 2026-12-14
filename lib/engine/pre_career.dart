@@ -47,7 +47,10 @@ class PreCareer {
 
   /// 1人分：pre（ゲーム開始前の通算）を years 年（firstYear から）に配分
   static List<PreYear> split(Player p, PlayerStats pre, int firstYear, int years, String teamId) {
-    if (years <= 0 || pre.games <= 0 && pre.pitchApps <= 0) return const [];
+    if (years <= 0) return const [];
+    if (pre.games <= 0 && pre.pitchApps <= 0) {
+      return [for (var i = 0; i < years; i++) PreYear(firstYear + i, teamId, PlayerStats())];
+    }
     final shapes = CareerEngine.estimateYears(p, seasonsOverride: years);
     final pj = pre.toJson();
     final sj = [for (final s in shapes) s.toJson()];

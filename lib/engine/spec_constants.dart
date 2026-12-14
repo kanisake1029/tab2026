@@ -7,15 +7,16 @@ class Spec {
   static bool on = true;
 
   // ── 係数（式の形は仕様書。大きさは NPB に合わせ直した値。仕様書の原値はコメント）──
-  static double batA = 101.0, batB = 0.164; // パワー60=111.0km/h を維持しつつ、パワー100=116.8km/h で長距離砲の50〜60本＆打率.350前後を再現
-  static double attA = 1.8, attK = 2.4; // 弾道1=1.8° / 2=4.2° / 3=6.6° / 4=9.0°
-  static double eyA = 0.0060, eyK = 0.0024; // 目標の上下オフセット
-  static double sigEyBase = 0.0285, sigExBase = 0.038; // ミート70→.260 / 75→.275 / 80→.300 / 85→.330 / 90→.345 に合う芯ブレ基準
-  static double ctrlBase = 0.65; // 仕様書 1.8°
-  static double thrBase = 1.35; // 仕様書 3.5°（GGクラスが年40失策にならないようNPB実測の悪送球率へ調整）
+  static double batA = 87, batB = 0.36; // スイングの速さ（km/h。バットの重さの補正の前）。2026-12-13：パワーの低い打者も実際のプロの振りの速さ（100km/h台）に。それまでは 76.3 ＋ 0.45×パワー。2026-12-11 第4段：本塁打の表（60→5本 … 100→60本）と打球の初速（平均 約143km）に合わせた（パワーの写し方 MatchSimulator.levelGainPow 1.7 と組）
+  static double attA = 3.0, attK = 1.5; // 弾道1=3.0° / 2=4.5° / 3=6.0° / 4=7.5°（タイミングで ±：SwingModel.attDt）（2026-12-13：2.4 → 1.5。弾道だけで打率が2分以上変わっていた）
+  static double eyA = 0.0, eyK = 0.0020; // 狙う高さ（＋＝ボールの中心より下）：弾道1 は中心、弾道4 は6mm下（2026-12-11 第4段：ゴロ・ライナー・フライ・ポップの割合と本塁打/フライに合わせた）
+  static double sigEyBase = 0.008, sigExBase = 0.016; // 芯ブレの基準（ミートの効き）。2026-12-11：半分にして、残りは「予測のぶれ」（見られる時間で変わる：SwingModel.aimPercK）に回した
+  static double ctrlBase = 0.92; // 放出角のぶれの基準（本塁で1方向：制球40 約18cm・60 約14cm・90 約9cm・100 約8cm。与四死球/9：40 約5、60 約3、90 約1.0、100 約0.7。2026-12-10）
+  static double thrBase = 1.6; // 仕様書 3.5°（GGクラスが年40失策にならないようNPB実測の悪送球率へ調整）
   static double ofDepth = 1.0; // 外野の定位置の深さの倍率（仕様書 1.0）
+  static double ifDepth = 1.17; // 内野（一塁・二塁・三塁・遊撃）の定位置の深さの倍率。2026-12-11 第5段：計測の平均（二遊間 約46m・一三塁 約34m）に合わせた（仕様書の値は前すぎて、内野安打が少なく併殺が多かった）
   static double umpEdge = 0.97; // 審判のゾーンの端（ゾーンの何割の所で五分五分になるか。1＝画面の枠の線）
-  static double stealBias = -0.20; // 盗塁の時間の勝負の調整（成功率 約70%）
+  static double stealBias = -0.16; // 盗塁の時間の勝負の調整（成功率 約70%）
 
   /// 分野ごとの切り替え（on と両方が true のときだけ仕様書の数値）
   static bool batting = true, pitching = true, zone = true, fielding = true, throwing = true, running = true, field = true;
@@ -58,7 +59,7 @@ class Spec {
   static double throwAngleSigma(int acc) => thrBase * (1 - 0.0085 * acc);
 
   /// ファンブルの確率（捕球。BaseError は仕様書に値がないので 0.10 とする）
-  static double baseError = 0.065;
+  static double baseError = 0.09; // 捕球でこぼす確率の基準（2026-12-11 第5段：ファンブルでの出塁を失策に数えるようにして、失策 約1.0/試合）
   static double fumble(int fld) => baseError * m.pow((1 - 0.009 * fld).clamp(0.0, 1.0), 2);
 
   /// ファンブルしたときの拾い直し（秒）
@@ -92,8 +93,8 @@ class Spec {
   static double heavyCor(int heavy) => 1 - 0.0012 * heavy;
 
   /// 制球：放出角のガウス誤差（度）
-  ///  制球60 で以前と同じ（0.32°）。ctrlK だけ上がると e 分の1（制球90 ≈ 0.55倍、40 ≈ 1.5倍）
-  static double ctrlK = 50;
+  ///  制球60 で約0.44°（本塁で約14cm）。ctrlK だけ上がると e 分の1（制球90 ≈ 0.67倍、40 ≈ 1.3倍）
+  static double ctrlK = 74;
   static double controlSigma(int ctrl) => ctrlBase * 0.49 * m.exp(-(ctrl - 60) / ctrlK);
   /// 失投（真ん中に甘く入り、変化球は曲がりきらない）の割合：制球60 で mistakeBase、mistakeK 上がるごとに e 分の1
   static double mistakeBase = 0.05, mistakeK = 22;

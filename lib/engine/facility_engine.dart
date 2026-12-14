@@ -13,10 +13,10 @@ class FacilityEngine {
   static const maxLevel = 5;
 
   static const all = [
-    Facility('bio', 'バイオメカニクス解析ラボ', '練習・試合の経験値：投手の球威・制球・変化球のキレ、打者のミート・パワーが +5%/Lv（最大+25%）', [50000, 100000, 150000, 200000, 250000], 4000),
+    Facility('bio', 'バイオメカニクス解析ラボ', '練習・試合の経験値：投手の球威・制球・変化球のキレ、打者のミート・パワーが増える。効くのはリーグ平均の Lv との差（平均より 1 Lv 高いごとに約 +5%、低いと減る）', [50000, 100000, 150000, 200000, 250000], 4000),
     Facility('medical', 'メディカル＆リカバリーセンター', '毎日の体力の回復 +4%/Lv、怪我の起こりやすさ −6%/Lv、治るまでの日数 −5%/Lv（最大−25%）', [50000, 100000, 150000, 200000, 250000], 4000),
     Facility('scout', 'スカウト情報網＆データ分析室', 'ドラフト・外国人候補の隠れた素質（才能・向上心・環境適応力）の見立ての幅が Lv ごとに狭まる（スカウト眼力 +10/Lv）', [30000, 60000, 90000, 120000, 150000], 2500),
-    Facility('stadium', 'スタジアム集客・グッズショップ', 'チケットの高値でも客が減りにくく（価格の上限 +500円/Lv）、グッズ・飲食収入 +6%/Lv', [50000, 110000, 170000, 230000, 300000], 5000),
+    Facility('stadium', '飲食・グッズの厨房と物流センター', '球場の飲食・グッズの原価率を 5 ポイント/Lv 下げる（65% → 最大 40%）。グッズ企画とファンクラブの記念品の費用も同じ割合で下がる', [10000, 22000, 38000, 60000, 90000], 5000),
   ];
 
   static Facility byKey(String k) => all.firstWhere((f) => f.key == k);
@@ -31,22 +31,35 @@ class FacilityEngine {
   static int upkeep(Map<String, int> lv) => all.fold(0, (s, f) => s + (lv[f.key] ?? 0) * f.upkeepPerLevel);
 
   // ───── 効果 ─────
-  /// 練習の経験値の倍率（ラボの対象の能力だけ）
+  /// 12球団のラボの Lv の平均（AppState._syncFacilities で入れる）
+  static double leagueBio = 0;
+
+  /// 練習・試合の経験値の倍率（ラボの対象の能力だけ）。リーグ平均の球団を 1.0 とする：全球団が Lv5 なら全員 1.0 で、リーグ全体の能力は上がらない
   static double labMult(int lv, String statKey) {
-    if (lv <= 0) return 1.0;
     const keys = {'pitchPower', 'control', 'contactLeft', 'contactRight', 'power'};
-    if (keys.contains(statKey) || (statKey.startsWith('pitch:') && statKey.endsWith(':sharpness'))) return 1 + 0.05 * lv;
+    if (keys.contains(statKey) || (statKey.startsWith('pitch:') && statKey.endsWith(':sharpness'))) return labEffect(lv);
     return 1.0;
+  }
+
+  static double labEffect(int lv) => (1 + 0.05 * lv) / (1 + 0.05 * leagueBio);
+
+  /// 年度替わりの老朽化：すべての施設が 1 Lv 下がる（0 より下にはならない）。下がった施設のキーを返す
+  static List<String> decay(Map<String, int> lv) {
+    final down = [for (final f in all) if ((lv[f.key] ?? 0) > 0) f.key];
+    for (final k in down) {
+      lv[k] = lv[k]! - 1;
+    }
+    return down;
   }
 
   /// スカウトの眼力の上乗せ
   static int scoutBonus(int lv) => 10 * lv;
 
-  /// チケットの価格の上限
-  static int maxTicket(int stadiumLv) => 7000 + 500 * stadiumLv;
+  /// 球場の飲食・グッズの原価率
+  static double costRate(int stadiumLv) => 0.65 - 0.05 * stadiumLv;
 
-  /// グッズ・飲食の倍率
-  static double goodsMult(int stadiumLv) => 1 + 0.06 * stadiumLv;
+  /// グッズ企画・ファンクラブの記念品の費用の倍率（原価率と同じ割合で下がる）
+  static double makeCost(int stadiumLv) => costRate(stadiumLv) / costRate(0);
 
   // ───── 球場の改修（オフ 11〜2月に 1 回）─────
   /// 改修の種類：(キー, 名前, 費用, 説明)

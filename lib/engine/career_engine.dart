@@ -14,12 +14,53 @@ class CareerEngine {
 
   /// ゲーム開始前の経歴の推定（能力とプロ年数から。選手ごとに毎回同じ値）
   ///  doneSeasons：ゲームの中で終わったシーズンの数（その分、推定する年数を減らし、年齢もさかのぼる）
-  static PlayerStats estimate(Player p, {int doneSeasons = 0}) {
+  static PlayerStats estimate(Player p, {int doneSeasons = 0, int? seasonsOverride}) {
     final c = PlayerStats();
-    for (final y in estimateYears(p, doneSeasons: doneSeasons)) {
+    for (final y in estimateYears(p, doneSeasons: doneSeasons, seasonsOverride: seasonsOverride)) {
       c.add(y);
     }
     return c;
+  }
+
+  /// 初期日本人選手（ゲーム開始前から在籍）をすべて大卒（23歳入団）と仮定して
+  /// proYears・draftType・重複しない推測ドラフト順位（同年同球団で今のOVR順・支配下のみ）・推定通算成績を作り直す
+  static void rebuildInitialUnivDraftAndCareer(
+    Iterable<Player> allPlayers, {
+    required int startYear,
+    String Function(Player p)? initialTeamOf,
+    Map<String, PlayerStats> inGameStats = const {},
+  }) {
+    final initialJp = <Player>[];
+    final groups = <String, List<Player>>{};
+    final idTeamRe = RegExp(r'^([CP]\d+)_P\d+$');
+    for (final p in allPlayers) {
+      if (p.joinedInGame || p.nationality == '海外') continue;
+      initialJp.add(p);
+      p.draftType = 'B';
+      final ageAt2026 = p.age - (startYear - 2026);
+      final entryYear = min<int>(2025, 2026 - max<int>(0, ageAt2026 - 23));
+      final draftYear = entryYear - 1;
+      p.proYears = max<int>(1, startYear - entryYear + 1);
+      final tid = idTeamRe.firstMatch(p.id)?.group(1) ?? (initialTeamOf?.call(p) ?? '');
+      groups.putIfAbsent('$tid|$draftYear', () => []).add(p);
+    }
+    for (final e in groups.entries) {
+      final draftYear = e.key.split('|').last;
+      final list = e.value..sort((a, b) => b.ovr != a.ovr ? b.ovr.compareTo(a.ovr) : a.id.compareTo(b.id));
+      for (var i = 0; i < list.length; i++) {
+        list[i].draftInfo = '$draftYear年ドラフト${i + 1}位';
+      }
+    }
+    for (final p in initialJp) {
+      final ageAt2026 = p.age - (startYear - 2026);
+      final entryYear = min<int>(2025, 2026 - max<int>(0, ageAt2026 - 23));
+      final preSeasons = max<int>(0, 2026 - entryYear);
+      final c = preSeasons > 0 ? estimate(p, doneSeasons: startYear - 2026, seasonsOverride: preSeasons) : PlayerStats();
+      final ig = inGameStats[p.id];
+      if (ig != null) c.add(ig);
+      p.career = c;
+      p.careerEstimated = preSeasons > 0;
+    }
   }
 
   /// 推定の年度ごとの成績（古い順）。年度別の経歴を作るときの配分の目安にも使う
@@ -35,21 +76,22 @@ class CareerEngine {
       final c = PlayerStats();
       out.add(c);
       final ageThen = p.age - doneSeasons - (seasons - y);
-      final ramp = ((ageThen - 18) / 8).clamp(0.2, 1.0); // 若い頃ほど出場が少ない
-      final form = 0.8 + r.nextDouble() * 0.4; // その年の調子
+      final ramp = ((ageThen - 18) / 8).clamp(0.25, 1.0); // 若い頃ほど出場が少ない
+      final form = 0.82 + r.nextDouble() * 0.36; // その年の調子
       final q = ageQ(ageThen) / nowQ * form; // その年の力（いまの能力＝1）
-      final f = (0.75 + r.nextDouble() * 0.5) * ramp * q.clamp(0.45, 1.15);
+      final qEff = q.clamp(0.55, 1.25); // ベテランでも過去年が極端に跳ねないように上限を設定
+      final f = (0.75 + r.nextDouble() * 0.45) * ramp * q.clamp(0.45, 1.15);
       if (p.isPitcher) {
         final starter = p.stamina >= 60;
-        final quality = ((p.ovr - 45) / 25).clamp(0.1, 1.3);
-        final games = ((starter ? 22 : 48) * quality * f).round();
-        final ip = (starter ? 140 : 50) * quality * f;
-        final era = (4.6 - (p.ovr - 50) * 0.06).clamp(1.8, 6.0) * (0.85 + r.nextDouble() * 0.3) / pow(q, 0.9);
+        final quality = ((p.ovr - 45) / 25).clamp(0.1, 1.25);
+        final games = (starter ? 22 * quality * f : 48 * quality * f).round().clamp(1, starter ? 28 : 68);
+        final ip = ((starter ? 140 : 50) * quality * f).clamp(1.0, starter ? 195.0 : 80.0);
+        final era = ((4.4 - (p.ovr - 50) * 0.055).clamp(1.9, 5.8) * (0.85 + r.nextDouble() * 0.3) / pow(qEff, 0.6)).clamp(1.30, 6.80);
         // 9イニングあたり：被安打・被本塁打は防御率に連動、与四球は制球、奪三振は球威
-        final h9 = (8.6 + (era - 3.6) * 0.9).clamp(6.0, 12.0);
-        final hr9 = (0.85 + (era - 3.6) * 0.18).clamp(0.3, 2.0);
-        final bb9 = (4.2 - p.control * 0.03).clamp(1.2, 5.5);
-        final k9 = (4.0 + p.pitchPower * 0.07).clamp(4.0, 12.0) * pow(q, 0.4);
+        final h9 = (8.4 + (era - 3.6) * 0.85).clamp(6.0, 11.8);
+        final hr9 = (0.80 + (era - 3.6) * 0.16).clamp(0.3, 1.9);
+        final bb9 = (4.0 - p.control * 0.028).clamp(1.2, 5.2);
+        final k9 = ((4.5 + p.pitchPower * 0.065).clamp(4.0, 11.2) * pow(qEff, 0.3)).clamp(3.8, 12.2);
         c.games += games;
         c.pitchApps += games;
         c.inningsPitched += (ip * 3).round();
@@ -84,24 +126,24 @@ class CareerEngine {
         }
       } else {
         final regular = ((p.ovr - 50) / 20).clamp(0.1, 1.0);
-        final games = 130 * regular * f;
-        final ab = games * 3.4;
-        final avg = (0.215 + (p.contact - 50) * 0.0017).clamp(0.180, 0.330) * pow(q, 0.55);
+        final games = (132 * regular * f).clamp(1.0, 143.0);
+        final ab = games * 3.45;
+        final avg = ((0.218 + (p.contact - 50) * 0.0016).clamp(0.180, 0.315) * pow(qEff, 0.45)).clamp(0.175, 0.345);
         final hits = ab * avg;
-        final hr = ab * ((p.power - 35) * 0.0007).clamp(0.002, 0.07) * pow(q, 1.6);
-        final walks = ab * (0.04 + p.eye / 1500);
-        final sb = games * ((p.run - 55) * 0.004).clamp(0.0, 0.4) * q;
+        final hr = min(ab * 0.085, ab * ((p.power - 38) * 0.00062).clamp(0.002, 0.062) * pow(qEff, 1.25));
+        final walks = ab * (0.045 + (p.eye - 45) * 0.0013).clamp(0.03, 0.16);
+        final sb = games * ((p.run - 55) * 0.0038).clamp(0.0, 0.38) * qEff;
         c.games += games.round();
         c.atBats += ab.round();
         c.hits += hits.round();
         c.homeRuns += hr.round();
-        c.doubles += (hits * 0.18).round();
+        c.doubles += (hits * 0.17).round();
         c.triples += (hits * 0.015).round();
-        c.rbi += (hr * 2.4 + hits * 0.22).round();
+        c.rbi += (hr * 2.0 + hits * 0.21).round();
         c.walks += walks.round();
         c.hbp += (ab * 0.008).round();
         c.sacFlies += (ab * 0.008).round();
-        c.runs += (hits * 0.4 + hr * 0.35 + walks * 0.25 + sb * 0.3).round();
+        c.runs += (hr + (hits - hr + walks) * 0.30 + sb * 0.25).round();
         c.strikeouts += (ab * 0.19).round();
         c.stolenBases += sb.round();
         c.caughtStealing += (sb * 0.35).round();

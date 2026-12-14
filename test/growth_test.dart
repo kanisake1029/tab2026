@@ -117,7 +117,7 @@ void main() {
         print('  ${t.id} ${r!.ranks[t.id]}位 収支${oku(ls.values.fold(0, (x, y) => x + y))}億 資金${oku(f.funds)}億 観客${f.lastAttendance} 人気${f.popularity} 入場${oku(ls['入場料'] ?? 0)} グッズ${oku(ls['グッズ・飲食'] ?? 0)} 放映${oku(ls['放映権'] ?? 0)} スポ${oku(ls['スポンサー'] ?? 0)} 年俸${oku(ls['選手年俸'] ?? 0)} 運営${oku(ls['運営費'] ?? 0)} 価格${f.ticketPrice}');
       }
       if (r!.finance != null) print('  オーナー満足度 ${r.finance!.sat}：${r.finance!.notes.join(' / ')}');
-      expect(r!.records.values.every((x) => x[0] + x[1] + x[2] == a.seasonGames), true, reason: '公式戦は1球団${a.seasonGames}試合');
+      expect(r.records.values.every((x) => x[0] + x[1] + x[2] == a.seasonGames), true, reason: '公式戦は1球団${a.seasonGames}試合');
       final s = r.summary;
       final up = r.changes.where((c) => c.ovrDiff > 0).length;
       final down = r.changes.where((c) => c.ovrDiff < 0).length;

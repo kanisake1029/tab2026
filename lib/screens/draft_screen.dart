@@ -512,11 +512,12 @@ class _DraftScreenState extends State<DraftScreen> with SingleTickerProviderStat
       }
       if (s.myCompPending) {
         final byId = {for (final p in s.pool) p.id: p};
-        for (final e in _compBids.entries)
+        for (final e in _compBids.entries) {
           buttons.add(InputChip(
             label: Text('${byId[e.key]?.player.lastName ?? ''}×${e.value}'),
             onDeleted: () => setState(() => _compBids.remove(e.key)),
           ));
+        }
         buttons.add(OutlinedButton(onPressed: _sel == null || _compFree <= 0 ? null : _addCompBid, child: Text(_sel == null ? '候補を選んでください' : '${_sel!.player.lastName}に1枠（残り$_compFree）')));
         buttons.add(FilledButton(onPressed: _compBids.isEmpty ? null : () => _bidComp(), child: Text('${s.compLabel}で入札')));
         buttons.add(TextButton(onPressed: () => _bidComp(skip: true), child: const Text('残りの枠を使わない')));

@@ -10,7 +10,7 @@ extension ChronicleOps on AppState {
   List<Map<String, dynamic>> get chron => chronYears.putIfAbsent(startYear, () => []);
 
   void _chron(DateTime d, String teamId, String kind, String text, {String? pid, String? pt, int? num}) {
-    chron.add({'d': ymd(d), 'team': teamId, 'k': kind, 't': text, if (pid != null) 'pid': pid, if (pt != null) 'pt': pt, if (num != null) 'num': num});
+    chron.add({'d': ymd(d), 'team': teamId, 'k': kind, 't': text, 'pid': ?pid, 'pt': ?pt, 'num': ?num});
     if (chronFirstYear == 0 || chronFirstYear > startYear) chronFirstYear = startYear;
   }
 
@@ -292,8 +292,8 @@ extension ChronicleOps on AppState {
           final prefix = p.nationality == '海外' ? '来日' : 'プロ';
           final day = '${d.year}年${d.month}月${d.day}日';
           for (final tg in tags) {
-            final entry = '$day ${prefix}初$tg';
-            if (!p.honors.any((h) => h.endsWith('${prefix}初$tg'))) {
+            final entry = '$day $prefix初$tg';
+            if (!p.honors.any((h) => h.endsWith('$prefix初$tg'))) {
               p.honors.add(entry);
             }
           }
@@ -347,17 +347,19 @@ extension ChronicleOps on AppState {
     final ts = computeTeamStats(teams, matches, StandingsKind.official);
     return {
       for (final lg in ['CL', 'PL'])
-        lg: [
-          for (final r in computeStandings(teams, matches, lg, StandingsKind.official))
-            () {
-              final recs = computeStandings(teams, matches, lg, StandingsKind.official);
-              final s = ts[r.team.id] ?? TeamStats();
-              return {
-                'id': r.team.id, 'name': r.team.name, 'w': r.w, 'l': r.l, 'd': r.d, 'pct': r.pctText, 'gb': gamesBehind(recs.first, r),
-                'rs': r.rs, 'ra': r.ra, 'era': s.era, 'sEra': s.starterEra, 'rEra': s.reliefEra, 'avg': s.avg, 'hr': s.hr, 'sb': s.sb, 'e': s.e,
-              };
-            }(),
-        ],
+        lg: () {
+          final recs = computeStandings(teams, matches, lg, StandingsKind.official);
+          return [
+            for (final r in recs)
+              () {
+                final s = ts[r.team.id] ?? TeamStats();
+                return {
+                  'id': r.team.id, 'name': r.team.name, 'w': r.w, 'l': r.l, 'd': r.d, 'pct': r.pctText, 'gb': gamesBehind(recs.first, r),
+                  'rs': r.rs, 'ra': r.ra, 'era': s.era, 'sEra': s.starterEra, 'rEra': s.reliefEra, 'avg': s.avg, 'hr': s.hr, 'sb': s.sb, 'e': s.e,
+                };
+              }(),
+          ];
+        }(),
     };
   }
 
@@ -458,19 +460,17 @@ extension ChronicleOps on AppState {
       for (final y in [y0 - 1, y0])
         if (kv['chron_$y'] != null) y: [for (final e in jsonDecode(kv['chron_$y']!) as List) Map<String, dynamic>.from(e as Map)],
     };
-    final cy = kv['currentDate'] != null ? DateTime.parse(kv['currentDate']!).year : DateTime.now().year;
     newsLog = {
       for (final e in kv.entries)
-        if (e.key.startsWith('news_') && (int.tryParse(e.key.substring(5)) ?? 0) >= cy - 2) int.parse(e.key.substring(5)): List<String>.from(jsonDecode(e.value) as List),
+        if (e.key.startsWith('news_') && int.tryParse(e.key.substring(5)) != null) int.parse(e.key.substring(5)): List<String>.from(jsonDecode(e.value) as List),
     };
   }
 
-  // ───────── お知らせ（過去3年） ─────────
+  // ───────── お知らせ（全年度を可逆圧縮で保持） ─────────
 
   void _logNews(List<String> items) {
     final y = currentDate.year;
     final l = newsLog.putIfAbsent(y, () => []);
     l.insertAll(0, items.map((e) => '${currentDate.month}/${currentDate.day} $e'));
-    if (l.length > 4000) l.removeRange(4000, l.length);
   }
 }

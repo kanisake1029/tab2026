@@ -155,6 +155,7 @@ class BgmService extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> setMode(BgmMode mode) async {
     if (_mode == mode) return;
     _mode = mode;
+    if (mode == BgmMode.off) _pausedByLifecycle = false;
     await _savePrefs();
     await _applyPlayback();
     notifyListeners();
@@ -163,6 +164,7 @@ class BgmService extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> selectTrack(String trackId) async {
     if (!_tracks.any((t) => t.id == trackId)) return;
     _selectedTrackId = trackId;
+    _pausedByLifecycle = false;
     if (_mode != BgmMode.single) {
       _mode = BgmMode.single;
     }

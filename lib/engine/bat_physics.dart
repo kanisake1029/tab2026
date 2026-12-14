@@ -50,7 +50,8 @@ class BatPhysics {
   }
 
   /// 衝突：ballVel・ballOmega はインパクト直前のボール（本塁基準の座標）
-  static BattedBall collide(Impact im, V3 ballVel, V3 ballOmega, {double corBase = cor0}) {
+  /// backKeep：打球の逆回転（浮き上がる回転）を残す割合。球質の重い球ほど小さい（2026-12-11：打球が伸びず、飛ばない）
+  static BattedBall collide(Impact im, V3 ballVel, V3 ballOmega, {double corBase = cor0, double backKeep = 1}) {
     final a = im.attack * deg, b = im.beta * deg;
     final d = V3(m.sin(b) * m.cos(a), m.cos(b) * m.cos(a), m.sin(a)); // バットの芯の進む向き
     final vb = d * im.vBat;
@@ -86,7 +87,15 @@ class BatPhysics {
     final vOut = ballVel + dvn + dvt;
     // 回転：接線の撃力が当たる点にかかる（I＝0.4mr²）
     final dOmega = contact.cross(dvt) / (0.4 * r * r);
-    final wOut = ballOmega * 0.3 + dOmega; // 投球の回転は衝突でほとんど打ち消される
+    var wOut = ballOmega * 0.3 + dOmega; // 投球の回転は衝突でほとんど打ち消される
+    if (backKeep != 1) {
+      // 逆回転（打球の進む向き × 上 の軸まわり）だけを減らす
+      final back = vOut.cross(V3.ez);
+      if (back.length > 1e-6) {
+        final bu = back.unit, bs = wOut.dot(bu);
+        if (bs > 0) wOut = wOut - bu * (bs * (1 - backKeep));
+      }
+    }
     return BattedBall(vOut, wOut, e);
   }
 }

@@ -127,7 +127,7 @@ class _SlotScreenState extends State<SlotScreen> {
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true || !mounted) return;
     setState(() => _busy = true);
     if (currentApp?.slot == n) {
       await currentApp!.db.close();
@@ -230,7 +230,7 @@ class _SlotScreenState extends State<SlotScreen> {
               children: [
                 Text('プロ野球ペナントシミュレーション', style: TextStyle(color: _greenText, fontSize: 13)),
                 SizedBox(width: 8),
-                Text('v1.0.4', style: TextStyle(color: _gold, fontSize: 13, fontWeight: FontWeight.bold)),
+                Text('v1.0.4.test', style: TextStyle(color: _gold, fontSize: 13, fontWeight: FontWeight.bold)),
               ],
             ),
             const SizedBox(height: 24),

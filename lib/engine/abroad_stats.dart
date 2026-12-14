@@ -22,7 +22,7 @@ class AbroadStats {
     final winter = lg == 'ドミニカンリーグ' || lg == '豪州リーグ';
     if (p.isPitcher) {
       final q = (p.pitchPower + p.control) / 2;
-      final era = (4.1 - (q - 60) * 0.06 + eraAdj + _g(r) * 0.55).clamp(1.10, 7.80);
+      final era = (3.95 - (q - 60) * 0.05 + eraAdj * 0.75 + _g(r) * 0.50).clamp(1.35, 7.20);
       final starter = p.stamina >= 55;
       var games = starter ? 14 + r.nextInt(17) : 28 + r.nextInt(36);
       if (share < 1) games = (games * share).round().clamp(3, 40);
@@ -56,12 +56,12 @@ class AbroadStats {
     if (lg == 'CPBL') games = 80 + r.nextInt(40);
     if (share < 1) games = (games * share).round().clamp(8, 120);
     if (winter) games = 18 + r.nextInt(28);
-    final avg = (0.248 + (p.contact - 60) * 0.0028 + avgAdj + _g(r) * 0.016).clamp(0.170, 0.370);
+    final avg = (0.240 + (p.contact - 60) * 0.0022 + avgAdj * 0.7 + _g(r) * 0.016).clamp(0.170, 0.345);
     final ab = max(10, (games * (3.4 + r.nextDouble() * 0.5)).round());
-    final hr = max(0, (games * max(0.015, (p.power - 45) * 0.0055) * hrMul + _g(r) * 3).round());
-    final rbi = (hr * 2.5 + games * 0.22 + _g(r) * 6).round().clamp(hr, 200);
-    final obpTarget = avg + 0.062 + (p.eye - 55) * 0.0012;
-    final slgTarget = avg + hr / max(1, ab) * 3.1 + 0.075 + (p.power - 60) * 0.0015;
+    final hr = max(0, (games * max(0.012, (p.power - 45) * 0.0045) * hrMul + _g(r) * 2.5).round()).clamp(0, (ab * 0.085).round());
+    final rbi = (hr * 2.1 + ab * avg * 0.22 + _g(r) * 5).round().clamp(hr, 150);
+    final obpTarget = avg + 0.058 + (p.eye - 55) * 0.0010;
+    final slgTarget = avg + hr / max(1, ab) * 2.95 + 0.068 + (p.power - 60) * 0.0012;
     final s = _fillBatter(
       p: p,
       games: games,

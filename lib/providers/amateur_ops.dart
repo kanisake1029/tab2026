@@ -109,6 +109,7 @@ extension AmateurOps on AppState {
       }
     }
     _staffCache.clear();
+    _coachAvgCache.clear();
   }
 
   /// スカウトの打診の候補：眼力C（60）以上の、どこにも属していない人を最低 n 人そろえる（足りなければスカウトの経験者を作る）
@@ -138,38 +139,6 @@ extension AmateurOps on AppState {
           }),
       ];
 
-  /// 今年の大学の原石を、いまの数の決め方（AmateurScout.hiddenMean）まで増やし、その地区にスカウトがいる球団に見つけさせる
-  ///  （原石の数の決め方を変えた年に、ドラフトの前に一度だけ使う）。増えた候補の数を返す
-  int topUpUniversityProspects() {
-    final w = amWorld;
-    if (w == null) return 0;
-    final nets = _scoutNets();
-    final r = Random(w.year * 131 + 7);
-    var added = 0;
-    for (final t in w.teams.where((t) => t.kind == '大学')) {
-      final before = t.hid;
-      t.hid = -1;
-      final hid = AmateurScout.hiddenOf(w, t);
-      if (before > hid) t.hid = before;
-      while (t.gen < t.hid) {
-        final ap = AmateurScout.discover(w, t, r);
-        w.players.add(ap);
-        for (final net in nets) {
-          final eyes = net.regionEyes[t.region] ?? const <int>[];
-          if (eyes.isEmpty) continue;
-          // 春から秋まで回った分：眼力が高いほど見つけている
-          final eye = eyes.reduce(max);
-          if (r.nextDouble() < (0.55 + eye / 250).clamp(0.3, 0.95)) ap.foundBy.add(net.teamId);
-        }
-        if (ap.foundBy.isEmpty) continue;
-        _prospectOf(ap).knownBy.addAll(ap.foundBy);
-        added++;
-      }
-    }
-    _amForceSave = true;
-    return added;
-  }
-
   /// 以前の方式の候補で今年のドラフトをする年（その年は発掘をしない）
   bool get _legacyDraftYear => prospects.any((p) => p.knownBy.isEmpty && p.player.origin.isEmpty && p.year == (amWorld?.year ?? -1));
 
@@ -195,6 +164,16 @@ extension AmateurOps on AppState {
     for (final s in const ['春', '夏']) {
       final k = w.comp('$s-koshien');
       if (k != null && k.done && w.flags.add('$s-koshien')) ev.addAll(AmateurScout.koshienBuzz(w, k, [for (final t in teams) t.id], r));
+    }
+    // 春のうちに：何年に1人の怪物（いない年が多い）
+    if (d.month == 4 && w.flags.add('star')) {
+      for (final ap in AmateurScout.stars(w, [for (final t in teams) t.id])) {
+        _prospectOf(ap);
+        final p = ap.player, tn = w.team(ap.teamId)!;
+        _addNews(['【ドラフト】${tn.name}の${p.registeredName}（${p.isPitcher ? '投手' : p.mainPosition}）に全球団が注目。「${tn.kind == '高校' ? '10年に1人の高校生' : '即戦力の大学生'}。1年目から1軍の主力になれる」の声']);
+        scoutLog.insert(0, '${d.month}/${d.day} 今年の目玉：${p.lastName}（${tn.name}・${p.isPitcher ? '投手' : p.mainPosition}）');
+        _amForceSave = true;
+      }
     }
     final mineNew = <String>[];
     for (final e in ev) {

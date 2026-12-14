@@ -89,7 +89,11 @@ class TransferEngine {
     } else if (p.age >= 30) {
       c = 0.01;
     }
-    if (p.ovr < 45) c += 0.2; else if (p.ovr < 50) c += 0.1;
+    if (p.ovr < 45) {
+      c += 0.2;
+    } else if (p.ovr < 50) {
+      c += 0.1;
+    }
     if (p.ovr >= 68) c -= 0.15;
     if (p.seasonStats.games == 0 && p.age >= 30) c += 0.12;
     if (p.ikusei && p.age >= 26) c += 0.25;
@@ -388,7 +392,7 @@ class TransferEngine {
           v *= trustFactor(p); // 監督への信頼が低い選手は手放しやすい
           if (w < 0 && p.age >= 30) v *= 1 + 0.4 * w; // 売り手はベテランを安く手放す
           if (w < 0 && p.age <= 24) v *= 1 - 0.3 * w; // 若手は手放したくない
-          if (w > 0 && partner.lineup.any((l) => l.playerId == p.id || partner.rotation.contains(p.id))) v *= 1 + 0.2 * w; // 優勝争い中は主力を出したくない
+          if (w > 0 && (partner.lineup.any((l) => l.playerId == p.id) || partner.rotation.contains(p.id))) v *= 1 + 0.2 * w; // 優勝争い中は主力を出したくない
         }
         s += v;
       }
@@ -542,6 +546,7 @@ class TransferEngine {
     required Set<String> picked,
     required Set<String> lost,
     required Set<String> takenPlayerIds,
+    List<(Team, Team, Player)> moves = const [],
   }) {
     final unpickedAfterMe = order.where((t) => t.id != picker.id && !picked.contains(t.id)).toList();
     final unlost = order.where((t) => !lost.contains(t.id)).toList();
@@ -555,8 +560,27 @@ class TransferEngine {
     return [
       for (final t in donors)
         for (final p in teamPools[t.id] ?? const <Player>[])
-          if (!takenPlayerIds.contains(p.id)) p,
+          if (!takenPlayerIds.contains(p.id) && _activeDraftFits(picker, t, p, order, picked, lost, moves)) p,
     ];
+  }
+
+  /// 支配下の上限（70人）を守れる指名か。
+  /// 70人の球団が支配下の選手を獲るには、自球団の支配下の選手が1人抜ける必要がある（先に抜けていても、あとで抜けてもよい）。
+  /// 「まだ1人抜ける必要のある70人の球団」の数が、残りの指名の回数を超えないようにすると、終わったときに必ず70人以下になる
+  static bool _activeDraftFits(Team picker, Team donor, Player p, List<Team> order, Set<String> picked, Set<String> lost, List<(Team, Team, Player)> moves) {
+    bool full(Team t) => RosterEngine.shihaikaCount(t) >= RosterEngine.maxShihaika;
+    bool owes(Team t) => full(t) && !lost.contains(t.id) && moves.any((m) => m.$2.id == t.id && !m.$3.ikusei);
+    // 支配下の選手を獲った（またはこれから獲る）70人の球団から抜けるのは、支配下の選手だけ
+    if (p.ikusei && full(donor) && (owes(donor) || !picked.contains(donor.id))) return false;
+    var need = full(picker) && !p.ikusei && !lost.contains(picker.id) ? 1 : 0;
+    var left = 0;
+    for (final t in order) {
+      if (t.id == picker.id) continue;
+      final waiting = !picked.contains(t.id);
+      if (waiting) left++;
+      if (t.id != donor.id && (owes(t) || (waiting && full(t) && !lost.contains(t.id)))) need++;
+    }
+    return need <= left;
   }
 
   /// 現役ドラフト（1巡目のみ）：
@@ -592,6 +616,7 @@ class TransferEngine {
         picked: picked,
         lost: lost,
         takenPlayerIds: takenIds,
+        moves: moves,
       );
       final p = cands.isEmpty ? null : pick(me, cands);
       Team? next;

@@ -267,7 +267,7 @@ String _fmtStatLine(Player p, PlayerStats? s) {
   if (p.isPitcher) {
     final ip = '${s.inningsPitched ~/ 3}${s.inningsPitched % 3 == 0 ? '' : '.${s.inningsPitched % 3}'}';
     final era = s.inningsPitched == 0 ? '-' : s.era.toStringAsFixed(2);
-    return '${s.apps}登板 ${s.wins}勝${s.losses}敗 ${s.holds}H${s.saves}S ${ip}回 防$era';
+    return '${s.apps}登板 ${s.wins}勝${s.losses}敗 ${s.holds}H${s.saves}S $ip回 防$era';
   }
   final avg = s.atBats == 0 ? '-' : s.battingAverage.toStringAsFixed(3).replaceFirst('0.', '.');
   final pa = s.atBats + s.walks + s.sacFlies + s.hbp;

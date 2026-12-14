@@ -113,7 +113,10 @@ class FielderAI {
     // 仕様書 5.1 の定位置（一塁走者がいれば一塁手はベースに付く）
     final pos = Spec.fie
         ? {
-            for (final e in Spec.positions.entries) e.key: const {'LF', 'CF', 'RF'}.contains(e.key) ? [e.value[0] * Spec.ofDepth, e.value[1] * Spec.ofDepth] : e.value,
+            for (final e in Spec.positions.entries)
+              e.key: const {'LF', 'CF', 'RF'}.contains(e.key)
+                  ? [e.value[0] * Spec.ofDepth, e.value[1] * Spec.ofDepth]
+                  : (const {'1B', '2B', '3B', 'SS'}.contains(e.key) ? [e.value[0] * Spec.ifDepth, e.value[1] * Spec.ifDepth] : e.value),
             if (holdRunner) '1B': Spec.firstBaseHolding,
           }
         : basePositions;

@@ -107,7 +107,7 @@ class _AiSettingsPanelState extends State<AiSettingsPanel> {
       const SizedBox(height: 16),
       ListenableBuilder(
         listenable: w,
-        builder: (_, __) => Text(
+        builder: (_, _) => Text(
           '保存してある AI の文章：${w.cacheCount}件　この起動中の呼び出し：${w.usedCalls}回\nPC に記録した文章と元データ：この起動中 ${w.corpusSent}件（未送信 ${w.corpusPending}件。PC の server\\data\\corpus に貯まります）${w.lastError.isEmpty ? '' : '\n最後のエラー：${w.lastError}'}',
           style: sub,
         ),

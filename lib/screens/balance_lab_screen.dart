@@ -72,7 +72,8 @@ class _BalanceLabPanelState extends State<BalanceLabPanel> {
       envs.add('${date.month}/${date.day} ${s.env.tempC.round()}℃ ${s.env.windText}');
       if (g >= games - 1) lastPlays.addAll(s.pitchEvents.where((e) => e.phys != null || e.result == 'インプレー')); // 3D：全球（最後の1試合）
       done = g + 1;
-      if (mounted) setState(() {});
+      if (!mounted) break;
+      setState(() {});
       await Future<void>.delayed(Duration.zero);
     }
     // 道中の打球の軌跡を持ちすぎない（3D で見る分だけ残す）

@@ -35,7 +35,7 @@ extension RepairOps on AppState {
     final rows = await (db.select(db.seasonRecords)..where((t) => t.kind.equals('player'))).get();
     final hist = <String, PlayerStats>{};
     final firstTeam = <String, (int, String)>{};
-    var gameStart = startYear;
+    var gameStart = min(startYear, 2026);
     for (final r in rows) {
       if (r.season < gameStart) gameStart = r.season;
       final j = jsonDecode(r.json) as Map<String, dynamic>;
@@ -136,10 +136,10 @@ extension RepairOps on AppState {
       final pre = PlayerStats()..add(p.career);
       final h = hist[p.id];
       final rest = h == null ? pre : _minusStats(pre, h);
-      if (rest.games <= 0 && rest.pitchApps <= 0) continue;
       final entry = startYear - p.proYears + 1;
       final years = gameStart - entry;
       if (years <= 0 || p.joinedInGame) continue; // ゲーム開始後に入団した選手には、開始前の年度は無い（ありもしない年を推定しない）
+      if (rest.games <= 0 && rest.pitchApps <= 0 && p.nationality == '海外') continue;
       final team = preTeamFromChron[p.id] ?? firstTeam[p.id]?.$2 ?? tid;
       final ys = PreCareer.split(p, rest, gameStart - years, years, team);
       if (ys.isNotEmpty) out[p.id] = ys;
@@ -1320,26 +1320,26 @@ extension RepairOps on AppState {
           final newIds = [for (final w in newWs) '${w['id']}'].join(',');
           if (oldIds != newIds) {
             // 新人王の受賞者が変わった：awards, honors, news, chron を同期修正
-            String datePrefix = '${y}年10月25日';
+            String datePrefix = '$y年10月25日';
             for (final w in oldWs) {
               final pid = '${w['id'] ?? ''}';
               final rp = allPlayers[pid];
               if (rp != null) {
                 for (final h in rp.honors) {
-                  if (h.startsWith('${y}年') && h.contains('新人王')) {
+                  if (h.startsWith('$y年') && h.contains('新人王')) {
                     datePrefix = h.split(' ').first;
                     break;
                   }
                 }
                 final before = rp.honors.length;
-                rp.honors.removeWhere((h) => h.startsWith('${y}年') && h.contains('新人王'));
+                rp.honors.removeWhere((h) => h.startsWith('$y年') && h.contains('新人王'));
                 if (rp.honors.length != before) changedPlayers = true;
               }
               final ret = retireeById[pid];
               if (ret != null && ret['honors'] is List) {
                 final list = (ret['honors'] as List).cast<String>();
                 final before = list.length;
-                list.removeWhere((h) => h.startsWith('${y}年') && h.contains('新人王'));
+                list.removeWhere((h) => h.startsWith('$y年') && h.contains('新人王'));
                 if (list.length != before) changedPlayers = true;
               }
             }
@@ -1347,14 +1347,14 @@ extension RepairOps on AppState {
               final pid = '${w['id'] ?? ''}';
               final entry = '$datePrefix 新人王';
               final rp = allPlayers[pid];
-              if (rp != null && !rp.honors.any((h) => h.startsWith('${y}年') && h.contains('新人王'))) {
+              if (rp != null && !rp.honors.any((h) => h.startsWith('$y年') && h.contains('新人王'))) {
                 rp.honors.add(entry);
                 changedPlayers = true;
               }
               final ret = retireeById[pid];
               if (ret != null) {
                 final list = List<String>.from(ret['honors'] as List? ?? const []);
-                if (!list.any((h) => h.startsWith('${y}年') && h.contains('新人王'))) {
+                if (!list.any((h) => h.startsWith('$y年') && h.contains('新人王'))) {
                   list.add(entry);
                   ret['honors'] = list;
                   changedPlayers = true;
@@ -1573,8 +1573,8 @@ extension RepairOps on AppState {
       final isIk = mIk != null;
       final ikFree = mFa != null && mFa.group(6) != null;
       final moveLabel = isIk ? '育成再契約' : (ikFree ? '自由契約から育成再契約' : '自由契約から再契約');
-      final moveText = '${y}年${mo}月${da}日 $moveLabelで${t.name}へ';
-      if (!p.moves.any((mv) => mv.contains('${y}年') && mv.contains('再契約'))) {
+      final moveText = '$y年$mo月$da日 $moveLabelで${t.name}へ';
+      if (!p.moves.any((mv) => mv.contains('$y年') && mv.contains('再契約'))) {
         p.moves.add(moveText);
         changed = true;
       }
@@ -1647,7 +1647,7 @@ extension RepairOps on AppState {
       final clean = label.trim();
       if (clean.isEmpty) return false;
       final dup = hs.any((h) {
-        if (!h.startsWith('${year}年')) return false;
+        if (!h.startsWith('$year年')) return false;
         final body = stripDate(h);
         if (exactPrefix) return body == clean || body.startsWith('$clean（');
         return body == clean || body.contains(clean);
@@ -1665,7 +1665,7 @@ extension RepairOps on AppState {
         if (y == null) continue;
         try {
           final awards = jsonDecode(e.value) as Map<String, dynamic>;
-          final day = '${y}年11月1日';
+          final day = '$y年11月1日';
           void give(dynamic winners, String label) {
             if (winners is! List) return;
             for (final w in winners) {
@@ -1713,7 +1713,7 @@ extension RepairOps on AppState {
             final label = '${item['month'] ?? ''}';
             final kind = '${item['kind'] ?? ''}';
             final mNum = label.contains('3・4') ? 5 : (label.contains('5') ? 6 : (label.contains('6') ? 7 : (label.contains('7') ? 8 : (label.contains('8') ? 9 : 10))));
-            addHonor('${item['id']}', y, '${y}年${mNum}月1日', '$label 月間MVP（$kind）');
+            addHonor('${item['id']}', y, '$y年$mNum月1日', '$label 月間MVP（$kind）');
           }
         } catch (_) {}
       }
@@ -1734,7 +1734,7 @@ extension RepairOps on AppState {
         final rawD = '${item['d'] ?? ''}';
         final dm = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(rawD);
         final yy = dm != null ? int.parse(dm.group(1)!) : y;
-        final day = dm != null ? '${yy}年${int.parse(dm.group(2)!)}月${int.parse(dm.group(3)!)}日' : '${yy}年';
+        final day = dm != null ? '$yy年${int.parse(dm.group(2)!)}月${int.parse(dm.group(3)!)}日' : '$yy年';
         final pt = '${item['pt'] ?? ''}'.replaceAll('。', '').trim();
         if (pt.contains('プロ初') || pt.contains('来日初')) {
           addHonor(pid, yy, day, pt);
@@ -1789,7 +1789,7 @@ extension RepairOps on AppState {
       String fmtRate(double v) => v.toStringAsFixed(3).replaceFirst(RegExp(r'^0'), '');
       final years = seasonPlayers.keys.toList()..sort();
       for (final y in years) {
-        final day = '${y}年11月1日';
+        final day = '$y年11月1日';
         final entries = seasonPlayers[y]!;
 
         // 3a. シーズン節目
@@ -1808,17 +1808,17 @@ extension RepairOps on AppState {
             }
             if (s.homeRuns >= 20 && s.stolenBases >= 20) {
               final m = (min(s.homeRuns, s.stolenBases) ~/ 10) * 10;
-              addHonor(pid, y, day, '${m}本${m}盗塁');
+              addHonor(pid, y, day, '$m本$m盗塁');
             }
           }
           if (rec.isPitcher || rec.twoWay) {
             if (s.wins >= 15) {
               final w = (s.wins ~/ 5) * 5;
-              addHonor(pid, y, day, 'シーズン${w}勝（${s.wins}勝）');
+              addHonor(pid, y, day, 'シーズン$w勝（${s.wins}勝）');
             }
             if (s.holds >= 5 && s.saves >= 5) {
               final hs = (min(s.holds, s.saves) ~/ 5) * 5;
-              addHonor(pid, y, day, '${hs}ホールド${hs}セーブ');
+              addHonor(pid, y, day, '$hsホールド$hsセーブ');
             }
           }
         }
@@ -1834,10 +1834,10 @@ extension RepairOps on AppState {
             if (rank == 1 && !includeFirst) continue;
             final pid = list[i].$1;
             final val = list[i].$3;
-            final label = rank == 1 ? '$title（$val）' : '$title ${rank}位（$val）';
+            final label = rank == 1 ? '$title（$val）' : '$title $rank位（$val）';
             if (rank == 1) {
               final hs = honorsOf(pid);
-              if (hs != null && hs.any((h) => h.startsWith('${y}年') && h.contains(title))) continue;
+              if (hs != null && hs.any((h) => h.startsWith('$y年') && h.contains(title))) continue;
             }
             addHonor(pid, y, day, label);
           }
@@ -1893,7 +1893,7 @@ extension RepairOps on AppState {
           for (final (label, cond) in tiers) {
             final n = streakOf(m, cond);
             if (n >= 2) {
-              addHonor(pid, y, day, '${n}年連続$label');
+              addHonor(pid, y, day, '$n年連続$label');
               break;
             }
           }
@@ -1906,9 +1906,9 @@ extension RepairOps on AppState {
           if (!rec.isPitcher || rec.twoWay) {
             addBestTier(pid, m, [('全試合出場', (s) => s.games >= 143), ('100試合出場', (s) => s.games >= 100)]);
             addBestTier(pid, m, [('200安打', (s) => s.hits >= 200), ('150安打', (s) => s.hits >= 150), ('100安打', (s) => s.hits >= 100)]);
-            addBestTier(pid, m, [for (final v in const [40, 35, 30, 25, 20, 15, 10]) ('${v}本塁打', (s) => s.homeRuns >= v)]);
-            addBestTier(pid, m, [for (final v in const [100, 90, 80, 70, 60, 50]) ('${v}打点', (s) => s.rbi >= v)]);
-            addBestTier(pid, m, [for (final v in const [40, 30, 20, 10]) ('${v}盗塁', (s) => s.stolenBases >= v)]);
+            addBestTier(pid, m, [for (final v in const [40, 35, 30, 25, 20, 15, 10]) ('$v本塁打', (s) => s.homeRuns >= v)]);
+            addBestTier(pid, m, [for (final v in const [100, 90, 80, 70, 60, 50]) ('$v打点', (s) => s.rbi >= v)]);
+            addBestTier(pid, m, [for (final v in const [40, 30, 20, 10]) ('$v盗塁', (s) => s.stolenBases >= v)]);
             addBestTier(pid, m, [
               ('トリプルスリー', (s) => s.atBats > 0 && s.battingAverage >= 0.300 && s.homeRuns >= 30 && s.stolenBases >= 30),
               ('3割30本100打点', (s) => s.atBats > 0 && s.battingAverage >= 0.300 && s.homeRuns >= 30 && s.rbi >= 100),
@@ -1921,9 +1921,9 @@ extension RepairOps on AppState {
               ('防御率1点台', (s) => s.inningsPitched >= 429 && s.era < 2.0),
               ('防御率2点台', (s) => s.inningsPitched >= 429 && s.era < 3.0),
             ]);
-            addBestTier(pid, m, [for (final v in const [60, 50, 40, 30]) ('${v}登板', (s) => s.apps >= v)]);
-            addBestTier(pid, m, [for (final v in const [25, 20, 15]) ('${v}先発', (s) => s.starts >= v)]);
-            addBestTier(pid, m, [for (final v in const [20, 15, 10]) ('${v}勝', (s) => s.wins >= v)]);
+            addBestTier(pid, m, [for (final v in const [60, 50, 40, 30]) ('$v登板', (s) => s.apps >= v)]);
+            addBestTier(pid, m, [for (final v in const [25, 20, 15]) ('$v先発', (s) => s.starts >= v)]);
+            addBestTier(pid, m, [for (final v in const [20, 15, 10]) ('$v勝', (s) => s.wins >= v)]);
           }
         }
       }
@@ -1942,27 +1942,27 @@ extension RepairOps on AppState {
           final day = '${d.year}年${d.month}月${d.day}日';
           final h = g.n('h'), hr = g.n('hr'), rbi = g.n('rbi'), bb = g.n('bb');
           final pSo = g.pn('so');
-          if (h >= 4) addHonor(pid, d.year, day, '1試合${h}安打');
-          if (hr >= 3) addHonor(pid, d.year, day, '1試合${hr}本塁打');
-          if (rbi >= 6) addHonor(pid, d.year, day, '1試合${rbi}打点');
-          if (pSo >= 15) addHonor(pid, d.year, day, '1試合${pSo}奪三振');
+          if (h >= 4) addHonor(pid, d.year, day, '1試合$h安打');
+          if (hr >= 3) addHonor(pid, d.year, day, '1試合$hr本塁打');
+          if (rbi >= 6) addHonor(pid, d.year, day, '1試合$rbi打点');
+          if (pSo >= 15) addHonor(pid, d.year, day, '1試合$pSo奪三振');
           if (g.pa > 0) {
             if (h > 0) {
               hitCur++;
             } else {
-              if (hitCur >= 10) addHonor(pid, d.year, day, '${hitCur}試合連続安打');
+              if (hitCur >= 10) addHonor(pid, d.year, day, '$hitCur試合連続安打');
               hitCur = 0;
             }
             if (h + bb > 0) {
               obCur++;
             } else {
-              if (obCur >= 15) addHonor(pid, d.year, day, '${obCur}試合連続出塁');
+              if (obCur >= 15) addHonor(pid, d.year, day, '$obCur試合連続出塁');
               obCur = 0;
             }
             if (hr > 0) {
               hrCur++;
             } else {
-              if (hrCur >= 4) addHonor(pid, d.year, day, '${hrCur}試合連続本塁打');
+              if (hrCur >= 4) addHonor(pid, d.year, day, '$hrCur試合連続本塁打');
               hrCur = 0;
             }
           }
@@ -2288,7 +2288,7 @@ extension RepairOps on AppState {
       '2軍首位打者', '2軍本塁打王', '2軍打点王', '2軍盗塁王', '2軍最優秀防御率', '2軍最多勝', '2軍最多奪三振', '2軍最多セーブ',
     ];
     bool isRecomputedSeasonAward(String h, int year) {
-      if (!h.startsWith('${year}年')) return false;
+      if (!h.startsWith('$year年')) return false;
       final body = h.replaceFirst(RegExp(r'^\d{4}年(?:\d+月\d+日)?\s*'), '').trim();
       if (body.contains('月間MVP') || body.contains('交流戦') || body.contains('シリーズMVP') || body.contains('球宴')) return false;
       return awardPrefixes.any((p) => body == p || body.startsWith('$p（') || body.startsWith('$p '));
@@ -2434,7 +2434,7 @@ extension RepairOps on AppState {
         hs?.removeWhere((h) => isRecomputedSeasonAward(h, y));
       }
 
-      final day = '${y}年11月1日';
+      final day = '$y年11月1日';
       void addAw(String pid, String label) {
         final hs = honorsListOf(pid);
         if (hs == null) return;
@@ -2499,7 +2499,7 @@ extension RepairOps on AppState {
             if (i > 0 && list[i].$2 != list[i - 1].$2) rank = i + 1;
             if (rank > 3) break;
             if (rank == 1) continue;
-            addAw(list[i].$1.id, '$title ${rank}位（${list[i].$3}）');
+            addAw(list[i].$1.id, '$title $rank位（${list[i].$3}）');
           }
         }
         rank23([for (final p in batters) if (p.seasonStats.plateAppearances >= qPa && p.seasonStats.atBats > 0) (p, p.seasonStats.battingAverage, fmtRate(p.seasonStats.battingAverage))], '首位打者');
@@ -2739,5 +2739,106 @@ extension RepairOps on AppState {
 
     debugPrint('CAREER TEXT REPAIR V3: changed=$changed');
     return changed;
+  }
+
+  /// 初期日本人選手をすべて大卒（23歳入団）と仮定し、proYears・推測ドラフト順位（同年同球団でOVR順・支配下のみ）・
+  /// 推定通算成績・開始前表彰・節目/連続記録をすべて作り直す
+  Future<bool> _rebuildUnivDraftAndCareersV1(Map<String, String> kv, Map<String, String> dirtyKv) async {
+    const kKey = 'univDraftV2';
+    if (kv[kKey] == '1') return false;
+    kv[kKey] = '1';
+    dirtyKv[kKey] = '1';
+
+    final rows = await (db.select(db.seasonRecords)..where((t) => t.kind.equals('player'))).get();
+    final inGameStats = <String, PlayerStats>{};
+    final firstTeam = <String, (int, String)>{};
+    for (final r in rows) {
+      final j = jsonDecode(r.json) as Map<String, dynamic>;
+      final h = inGameStats.putIfAbsent(r.refId, () => PlayerStats());
+      if (j['stats'] is Map) h.add(PlayerStats.fromJson(Map<String, dynamic>.from(j['stats'] as Map)));
+      var team = r.teamId;
+      final sp = j['splits'];
+      if (sp is List) {
+        for (final x in sp) {
+          if (x is Map && x['stats'] is Map) h.add(PlayerStats.fromJson(Map<String, dynamic>.from(x['stats'] as Map)));
+        }
+        if (sp.isNotEmpty && sp.first is Map) team = '${(sp.first as Map)['team']}';
+      }
+      final ts = j['teams'];
+      if ((sp is! List || sp.isEmpty) && ts is List && ts.isNotEmpty) team = '${ts.first}';
+      final f = firstTeam[r.refId];
+      if (f == null || r.season < f.$1) firstTeam[r.refId] = (r.season, team);
+    }
+
+    final currentTeamOf = <String, String>{};
+    for (final t in teams) {
+      for (final p in t.players) {
+        currentTeamOf[p.id] = t.id;
+      }
+    }
+    for (final fa in freeAgents) {
+      currentTeamOf.putIfAbsent(fa.player.id, () => fa.fromTeamId);
+    }
+
+    final npbPlayers = <Player>[
+      ...teams.expand((t) => t.players),
+      ...freeAgents.map((f) => f.player),
+    ];
+    CareerEngine.rebuildInitialUnivDraftAndCareer(
+      npbPlayers,
+      startYear: startYear,
+      initialTeamOf: (p) => firstTeam[p.id]?.$2 ?? currentTeamOf[p.id] ?? '',
+      inGameStats: inGameStats,
+    );
+
+    final preHonorRe = RegExp(r'^(\d{4})年');
+    void stripOldPreAndMilestones(List<String> hs) {
+      hs.removeWhere((h) {
+        final m = preHonorRe.firstMatch(h);
+        if (m != null && int.parse(m.group(1)!) < 2026) return true;
+        if (h.contains('通算') && h.contains('達成')) return true;
+        if (h.contains('年連続')) return true;
+        return false;
+      });
+    }
+
+    for (final p in npbPlayers) {
+      if (!p.joinedInGame && p.nationality != '海外') {
+        stripOldPreAndMilestones(p.honors);
+      }
+    }
+
+    // 引退済みの初期選手も大卒仮定で書き直す
+    final idTeamRe = RegExp(r'^([CP]\d+)_P\d+$');
+    for (final r in retirees) {
+      final id = '${r['id'] ?? ''}';
+      if (!idTeamRe.hasMatch(id)) continue;
+      final hs = List<String>.from(r['honors'] as List? ?? const []);
+      stripOldPreAndMilestones(hs);
+      r['honors'] = hs;
+    }
+
+    _preCache = null;
+    final preMap = await _buildPreCareers();
+    final byId = {for (final p in npbPlayers) p.id: p};
+    for (final e in preMap.entries) {
+      final p = byId[e.key];
+      if (p == null) continue;
+      for (final py in e.value) {
+        for (final h in py.honors) {
+          if (!p.honors.contains(h)) p.honors.add(h);
+        }
+      }
+    }
+
+    // 後続の再補完・表彰再計算が新しい推定成績・proYears に基づいて走るようにする
+    _careerV2 = true;
+    kv['careerV3'] = '1';
+    dirtyKv['careerV3'] = '1';
+    kv.remove('honorsBackfillV1');
+    kv.remove('recordsRepairV2');
+    kv.remove('recomputePastAwardsV1');
+    debugPrint('UNIV DRAFT & CAREER REBUILT V1: ${npbPlayers.length} players');
+    return true;
   }
 }

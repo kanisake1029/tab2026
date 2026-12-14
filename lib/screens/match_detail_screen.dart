@@ -432,7 +432,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
         if (bs is Map) {
           bs.forEach((k, v) {
             final n = (v is Map ? v['hr'] : 0) ?? 0;
-            if (n is int && n > 0) hrs.add((t, n > 1 ? '$k（${n}本）' : '$k'));
+            if (n is int && n > 0) hrs.add((t, n > 1 ? '$k（$n本）' : '$k'));
           });
         }
       }

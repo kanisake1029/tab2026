@@ -207,6 +207,7 @@ extension SaveOps on AppState {
       }
       _ensureScoutNet();
       _snapRosters();
+      if (kv['leftShare'] == null) updateLeftShare(); // はじめから・以前のセーブ：左投手と対戦する割合をここで1度だけ出す
       loaded = true;
       notifyChanged();
       return;
@@ -343,6 +344,21 @@ extension SaveOps on AppState {
       needSaveWorld = true;
       dirtyKv['fieldGenV3'] = '1';
     }
+    if (_freshInitial) {
+      CareerEngine.rebuildInitialUnivDraftAndCareer(
+        teams.expand((t) => t.players),
+        startYear: startYear,
+      );
+      _preCache = null;
+      _careerV2 = true;
+      dirtyKv['careerV3'] = '1';
+      dirtyKv['univDraftV2'] = '1';
+    } else if (await _rebuildUnivDraftAndCareersV1(kv, dirtyKv)) {
+      needSave = true;
+      await _backfillPastHonorsV1(kv, dirtyKv);
+      await _repairRecordsAndHonorsV2(kv, dirtyKv);
+      await _recomputePastAwardsV1(kv, dirtyKv);
+    }
     if (kv['scoutNetV1'] != '1') {
       _ensureScoutNet(); // 地区担当・海外担当のスカウト（以前の「スカウト」は本拠地の地区担当に）
       dirtyKv['scoutNetV1'] = '1';
@@ -362,14 +378,16 @@ extension SaveOps on AppState {
             final p = byId[r.refId];
             if (p == null) continue;
             final j = jsonDecode(r.json) as Map<String, dynamic>;
-            final st = j['stats'];
-            if (st is Map) {
-              final g = (st['games'] ?? 0) as int;
-              final pa = (st['pitchApps'] ?? 0) as int;
-              p.prevGames = g;
-              p.prevApps = pa > 0 ? pa : g;
-              p.prevInnings = (st['inningsPitched'] as num?)?.toInt() ?? 0;
+            final st = PlayerStats();
+            if (j['stats'] is Map) st.add(PlayerStats.fromJson(Map<String, dynamic>.from(j['stats'] as Map)));
+            if (j['splits'] is List) {
+              for (final sp in j['splits'] as List) {
+                if (sp is Map && sp['stats'] is Map) st.add(PlayerStats.fromJson(Map<String, dynamic>.from(sp['stats'] as Map)));
+              }
             }
+            p.prevGames = st.games;
+            p.prevApps = st.pitchApps > 0 ? st.pitchApps : st.games;
+            p.prevInnings = st.inningsPitched;
           }
           needSave = true;
         }
@@ -389,7 +407,7 @@ extension SaveOps on AppState {
     }
     if (seasonFinished && currentDate.year == startYear) {
       _rollover();
-      _addNews(['年度の切り替えを「全日程の終了時」に変えたため、${startYear}年度に切り替えました（年齢・プロ年数＋1、今季の成績は通算へ）']);
+      _addNews(['年度の切り替えを「全日程の終了時」に変えたため、$startYear年度に切り替えました（年齢・プロ年数＋1、今季の成績は通算へ）']);
     }
     if (_needFirsts) {
       _initFirsts();
@@ -410,6 +428,7 @@ extension SaveOps on AppState {
     _snapRosters(); // ここからの入団・退団を記録する
     if (newsLog.isEmpty && news.isNotEmpty) newsLog[currentDate.year] = List.of(news); // 以前のお知らせを、記録の始まりに
     await db.vacuumIfBloated(); // 以前のセーブ：消した記録の空きページが残っているときだけ、ファイルを詰める（数秒）
+    if (kv['leftShare'] == null) updateLeftShare(); // はじめから・以前のセーブ：左投手と対戦する割合をここで1度だけ出す
     loaded = true;
     notifyChanged();
     loadMatchups();
@@ -495,6 +514,8 @@ extension SaveOps on AppState {
     }
     prospects = [for (final e in (j('prospects') as List? ?? [])) Prospect.fromJson(Map<String, dynamic>.from(e as Map))];
     draftDoneYear = int.tryParse('${kv['draftDoneYear'] ?? 0}') ?? 0;
+    final ls = double.tryParse('${kv['leftShare'] ?? ''}');
+    if (ls != null) { Player.leftShare = ls; } else { updateLeftShare(); }
     activeDraftYear = int.tryParse('${kv['activeDraftYear'] ?? 0}') ?? 0;
     prepDraftYear = int.tryParse('${kv['prepDraftYear'] ?? 0}') ?? 0;
     scoutLog = List<String>.from(j('scoutLog') as List? ?? []);
@@ -575,7 +596,7 @@ extension SaveOps on AppState {
   }
 
   Future<void> saveData() async {
-    _writeSlotSummary();
+    await _writeSlotSummary();
     if (_wipeHistory) {
       _wipeHistory = false;
       await db.wipeHistory();
@@ -608,7 +629,9 @@ extension SaveOps on AppState {
       tempLiveOpen.forEach((p, s) => p.seasonStats = s);
     }
     final teamIds = [for (final t in teams) t.id];
-    _savedTeamJson.removeWhere((k, _) => !teamIds.contains(k));
+    final teamIdSet = teamIds.toSet();
+    _savedTeamJson.removeWhere((k, _) => !teamIdSet.contains(k));
+    _savedTeamSort.removeWhere((k, _) => !teamIdSet.contains(k));
     final changedProspects = <ProspectRowsCompanion>[];
     final prospectIds = <String>[];
     for (var i = 0; i < prospects.length; i++) {
@@ -629,6 +652,9 @@ extension SaveOps on AppState {
     final backupLabel = _backupBeforeSave;
     _backupBeforeSave = null;
     final backupDate = '${currentDate.year}年${currentDate.month}月${currentDate.day}日';
+    final backupSummary = myTeam == null
+        ? ''
+        : jsonEncode({'team': myTeam!.name, 'short': teamShort(myTeam!), 'date': currentDate.toIso8601String(), 'w': myTeam!.wins, 'l': myTeam!.losses, 'd': myTeam!.draws});
     final season = startYear;
     final kv = <String, String>{
       'startYear': '$startYear',
@@ -672,13 +698,13 @@ extension SaveOps on AppState {
         'fieldGenV3': '1',
         'scoutNetV1': '1',
         'rewindOpeningV2': '1',
-        'chronNumberFixV1': '1',
         'chronNumberFixV2': '1',
+        'univDraftV1': '1',
       },
       'chronFirst': '$chronFirstYear',
       'openingNumbers': openingNumberDay,
       for (final y in [startYear - 1, startYear]) if (chronYears[y] != null) 'chron_$y': jsonEncode(chronYears[y]),
-      for (final e in newsLog.entries) if (e.key >= currentDate.year - 2) 'news_${e.key}': jsonEncode(e.value),
+      for (final e in newsLog.entries) 'news_${e.key}': jsonEncode(e.value),
       ..._moveKv(withProspects: false),
     };
     kv.removeWhere((k, v) => _savedKv[k] == v);
@@ -726,16 +752,16 @@ extension SaveOps on AppState {
     }
     Future<void> write() async {
     try {
-      // ドラフト・年度替わり・契約更改の直前：書き込む前のデータベース（前の保存の状態）を、詰めた形で控えに残す
-      if (backupLabel != null) await db.backupSlot(label: backupLabel, gameDate: backupDate);
+      // ドラフト・年度替わり・契約更改の直前：書き込む前のデータベース（前の保存の状態）を、可逆圧縮して控えに残す
+      if (backupLabel != null) await db.backupSlot(label: backupLabel, gameDate: backupDate, summary: backupSummary);
       await db.syncTeams(changedTeams, teamIds);
       await db.syncProspects(changedProspects, prospectIds);
       if (dropLegacyProspects) await db.deleteKv('prospects');
       await db.setKvBatch(kv);
       if (pitchRows.isNotEmpty) await db.savePitches(pitchRows);
       if (compact != null) {
-        await db.compactSeason(compact, keepPitchSeasons: recordAllPitches ? 1 : 2); // 1球ごとの記録は直近2シーズン（他球団も記録しているときは1シーズン）残す
-        await db.vacuumIfBloated(); // 消した分の空きページを詰める
+        await db.compactSeason(compact, keepPitchSeasons: recordAllPitches ? 1 : 2); // 過去シーズンの1球データ・実況を欠損なく可逆圧縮する
+        await db.vacuumIfBloated(); // 圧縮して空いたページを詰める
       }
       if (replaceAll) {
         await db.replaceMatches(season, allJson, allPlayed);
@@ -746,6 +772,7 @@ extension SaveOps on AppState {
       debugPrint('SAVE ERROR: $e\n$st');
       _pendingPitches.insertAll(0, pitchRows);
       _savedTeamJson.clear(); // 失敗したら、次は全部書き直す
+      _savedTeamSort.clear();
       _savedProspectJson.clear();
       _savedProspectSort.clear();
       if (dropLegacyProspects) _legacyProspectKv = true;
@@ -790,6 +817,15 @@ extension SaveOps on AppState {
       _ensureManagers();
       _ensureFinance();
       _syncFacilities();
+      _savedTeamJson.clear();
+      _savedTeamSort.clear();
+      _savedProspectJson.clear();
+      _savedProspectSort.clear();
+      _savedKv.clear();
+      _savedPlayed.clear();
+      _savedFarmPlayed.clear();
+      _preCache = null;
+      _glogCache = null;
       _matchesReplaceAll = true;
       notifyChanged();
       await saveData();

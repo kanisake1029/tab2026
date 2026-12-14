@@ -27,7 +27,7 @@ Future<void> main() async {
 }
 
 class NpbPennantApp extends StatelessWidget {
-  const NpbPennantApp({Key? key}) : super(key: key);
+  const NpbPennantApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -64,7 +64,7 @@ class NpbPennantApp extends StatelessWidget {
 
 class MainTabNavigator extends StatefulWidget {
   final AppState appState;
-  const MainTabNavigator({Key? key, required this.appState}) : super(key: key);
+  const MainTabNavigator({super.key, required this.appState});
 
   @override
   State<MainTabNavigator> createState() => _MainTabNavigatorState();

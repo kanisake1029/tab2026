@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../engine/fielder_ai.dart';
 import '../engine/match_simulator.dart';
 import '../engine/physics_engine.dart';
-import '../models/player.dart';
 import 'game_painters.dart' show pitchResultColor, pitchResultLabel, isHitOutcome, kStrikeColor, kBallColor, kOutColor, kHitColor;
 import '../engine/play_resolver.dart';
 
@@ -77,7 +76,7 @@ class ScoreBoard extends StatelessWidget {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: i < count ? on : const Color(0xFFE2E8F0),
-                boxShadow: i < count ? [BoxShadow(color: on.withOpacity(0.7), blurRadius: 6)] : null,
+                boxShadow: i < count ? [BoxShadow(color: on.withValues(alpha: 0.7), blurRadius: 6)] : null,
                 border: Border.all(color: Colors.black38),
               ),
             ),
@@ -183,7 +182,7 @@ class ScoreBoard extends StatelessWidget {
             ]),
             if (info != null) ...[
               const SizedBox(height: 6),
-              Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: Colors.black.withOpacity(0.25), borderRadius: BorderRadius.circular(4)), child: info),
+              Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.25), borderRadius: BorderRadius.circular(4)), child: info),
             ],
           ],
         ]),
@@ -310,7 +309,7 @@ class _PitchPainter extends CustomPainter {
     // PitchEvent の x は投手から見て右が＋。捕手側から見る図なので左右を反転する
     Offset map(double x, double z) => Offset(zc.dx - x * zw / 2, zc.dy - z * zh / 2);
     final zone = Rect.fromCenter(center: zc, width: zw, height: zh);
-    canvas.drawRect(zone, Paint()..color = Colors.white.withOpacity(0.10));
+    canvas.drawRect(zone, Paint()..color = Colors.white.withValues(alpha: 0.10));
     final grid = Paint()..color = Colors.white38..strokeWidth = 1;
     for (var i = 1; i < 3; i++) {
       canvas.drawLine(Offset(zone.left + zone.width * i / 3, zone.top), Offset(zone.left + zone.width * i / 3, zone.bottom), grid);
@@ -521,7 +520,7 @@ class _FieldPlayPainter extends CustomPainter {
         band.lineTo(q.dx, q.dy);
       }
       band.close();
-      canvas.drawPath(band, Paint()..color = const Color(0xFF38A055).withOpacity(0.55));
+      canvas.drawPath(band, Paint()..color = const Color(0xFF38A055).withValues(alpha: 0.55));
     }
     canvas.restore();
     // 外野フェンス（壁）
@@ -530,7 +529,7 @@ class _FieldPlayPainter extends CustomPainter {
     for (final q in wallTop.reversed) { wall.lineTo(q.dx, q.dy); }
     wall.close();
     canvas.drawPath(wall, Paint()..color = const Color(0xFF14532D));
-    canvas.drawPath(wall, Paint()..color = const Color(0xFFFDE047).withOpacity(0.7)..style = PaintingStyle.stroke..strokeWidth = 1);
+    canvas.drawPath(wall, Paint()..color = const Color(0xFFFDE047).withValues(alpha: 0.7)..style = PaintingStyle.stroke..strokeWidth = 1);
     // 内野の土（本塁を中心にした扇形）
     final dirt = Path();
     for (var a = -45.0; a <= 45.0; a += 3) {
@@ -565,7 +564,7 @@ class _FieldPlayPainter extends CustomPainter {
     // 直近の打球の落下点
     for (final b in recent) {
       if (b.landX == null || identical(b, e)) continue;
-      canvas.drawCircle(p3(b.landX!, b.landY!), 3.2, Paint()..color = (isHitOutcome(b.outcome) ? kHitColor : kOutColor).withOpacity(0.75));
+      canvas.drawCircle(p3(b.landX!, b.landY!), 3.2, Paint()..color = (isHitOutcome(b.outcome) ? kHitColor : kOutColor).withValues(alpha: 0.75));
     }
 
     final ev = e;
@@ -679,8 +678,8 @@ class _FieldPlayPainter extends CustomPainter {
         shadowTrail.lineTo(g.dx, g.dy);
         airTrail.lineTo(a.dx, a.dy);
       }
-      canvas.drawPath(shadowTrail, Paint()..color = Colors.black.withOpacity(0.25)..style = PaintingStyle.stroke..strokeWidth = 1.5);
-      canvas.drawPath(airTrail, Paint()..color = Colors.white.withOpacity(0.55)..style = PaintingStyle.stroke..strokeWidth = 1.5);
+      canvas.drawPath(shadowTrail, Paint()..color = Colors.black.withValues(alpha: 0.25)..style = PaintingStyle.stroke..strokeWidth = 1.5);
+      canvas.drawPath(airTrail, Paint()..color = Colors.white.withValues(alpha: 0.55)..style = PaintingStyle.stroke..strokeWidth = 1.5);
     } else if (path.isNotEmpty || ev.throwLegs.isNotEmpty) {
       // 送球中か、送球を待っている野手が持っている
       ThrowLeg? cur;
@@ -707,9 +706,9 @@ class _FieldPlayPainter extends CustomPainter {
       final gz = standZ(ball[0], ball[1]);
       final g = p3(ball[0], ball[1], gz);
       final s = sizeAt(ball[0], ball[1]);
-      canvas.drawOval(Rect.fromCenter(center: g, width: max(4.0, s * 0.9), height: max(2.5, s * 0.5)), Paint()..color = Colors.black.withOpacity(0.45));
+      canvas.drawOval(Rect.fromCenter(center: g, width: max(4.0, s * 0.9), height: max(2.5, s * 0.5)), Paint()..color = Colors.black.withValues(alpha: 0.45));
       final a = p3(ball[0], ball[1], ball[2]);
-      if (ball[2] - gz > 2.0) canvas.drawLine(a, g, Paint()..color = Colors.white.withOpacity(0.35)..strokeWidth = 0.8);
+      if (ball[2] - gz > 2.0) canvas.drawLine(a, g, Paint()..color = Colors.white.withValues(alpha: 0.35)..strokeWidth = 0.8);
       final br = max(2.6, s * 0.38);
       canvas.drawCircle(a, br, Paint()..color = Colors.white);
       canvas.drawCircle(a, br, Paint()..color = Colors.black54..style = PaintingStyle.stroke..strokeWidth = 0.8);
@@ -720,7 +719,7 @@ class _FieldPlayPainter extends CustomPainter {
       final col = ev.outcome == 'ホームラン' ? const Color(0xFFF87171) : (isHitOutcome(ev.outcome) ? kHitColor : kOutColor);
       final tp = TextPainter(text: TextSpan(text: txt, style: TextStyle(color: col, fontSize: 18, fontWeight: FontWeight.w900, shadows: const [Shadow(blurRadius: 4, color: Colors.black)])), textDirection: TextDirection.ltr)..layout();
       final bg = RRect.fromRectAndRadius(Rect.fromLTWH(size.width / 2 - tp.width / 2 - 8, 6, tp.width + 16, tp.height + 4), const Radius.circular(6));
-      canvas.drawRRect(bg, Paint()..color = Colors.white.withOpacity(0.85));
+      canvas.drawRRect(bg, Paint()..color = Colors.white.withValues(alpha: 0.85));
       tp.paint(canvas, Offset(size.width / 2 - tp.width / 2, 8));
     }
   }
@@ -763,136 +762,4 @@ class _FieldPlayPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _FieldPlayPainter old) => true;
-}
-
-/// 打者・投手の短い紹介
-String batterSummary(Player p, int slot) => '${slot + 1}番 ${p.lastName}${p.firstName.isNotEmpty ? ' ${p.firstName}' : ''}  ${p.bats == 'L' ? '左' : (p.bats == 'S' ? '両' : '右')}打  ミ${p.contact} パ${p.power} 走${p.run}  今季 ${p.seasonStats.battingAverage.toStringAsFixed(3).replaceFirst('0.', '.')} ${p.seasonStats.homeRuns}本';
-String pitcherSummary(Player p, int pitches) => '${p.lastName}${p.firstName.isNotEmpty ? ' ${p.firstName}' : ''}  ${p.throws == 'L' ? '左' : '右'}投  $pitches球  球速${p.velocity} 制${p.control} スタ${p.stamina}';
-
-// =====================================================================
-// 変化の詳細（横から見た図と上から見た図）
-//  点線＝変化しなかった場合の軌道、実線＝実際の軌道。曲がり始めの位置と最終的な変化量（目安）を出す
-// =====================================================================
-
-/// 変化量（breakDX/DY の大きさ1.0）を何cmとして表示するか。投球アニメの曲がり幅と合わせた目安
-const double kBreakCmPerUnit = 40;
-
-class PitchBreakView extends StatelessWidget {
-  final PitchEvent? event;
-  final double progress; // 0〜1（投げている途中なら途中まで描く）
-  const PitchBreakView({super.key, required this.event, this.progress = 1});
-
-  @override
-  Widget build(BuildContext context) {
-    final e = event;
-    if (e == null || e.pitchName == 'スクイズ') {
-      return const Center(child: Text('投球が始まると変化の軌道を表示します', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF8EA3BF), fontSize: 12)));
-    }
-    // 捕手から見て右が＋になるよう、投球アニメと同じ向きで表示する
-    final hx = (e.breakDX * kBreakCmPerUnit).round();
-    final vy = (e.breakDY * kBreakCmPerUnit).round();
-    final hText = hx == 0 ? '横 0cm' : '横 ${hx > 0 ? '→' : '←'}${hx.abs()}cm';
-    final vText = vy == 0 ? '縦 0cm' : '縦 ${vy > 0 ? '↓' : '↑'}${vy.abs()}cm';
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(children: [
-        Expanded(child: Text('${e.pitchNo}球目  ${e.pitchName}', overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13))),
-        Text('${e.speed.toInt()}km/h', style: const TextStyle(color: Color(0xFFC6F24E), fontWeight: FontWeight.w800, fontSize: 13)),
-      ]),
-      const SizedBox(height: 2),
-      Text('$hText　$vText（目安）', style: const TextStyle(color: Color(0xFFB8C6D8), fontSize: 11.5)),
-      const SizedBox(height: 4),
-      Expanded(child: _diagram('横から', CustomPaint(painter: _BreakPainter(e, progress, side: true), child: const SizedBox.expand()))),
-      const SizedBox(height: 4),
-      Expanded(child: _diagram('上から', CustomPaint(painter: _BreakPainter(e, progress, side: false), child: const SizedBox.expand()))),
-    ]);
-  }
-
-  Widget _diagram(String label, Widget child) => Container(
-        decoration: BoxDecoration(color: const Color(0xFFF8FAFC), borderRadius: BorderRadius.circular(6), border: Border.all(color: const Color(0xFFCBD5E1))),
-        child: Stack(children: [
-          Positioned.fill(child: child),
-          Positioned(left: 6, top: 3, child: Text(label, style: const TextStyle(color: Color(0xFF8EA3BF), fontSize: 10))),
-        ]),
-      );
-}
-
-class _BreakPainter extends CustomPainter {
-  final PitchEvent e;
-  final double progress;
-  final bool side; // true=横から（縦の変化）/ false=上から（横の変化）
-  _BreakPainter(this.e, this.progress, {required this.side});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width, h = size.height;
-    final x0 = w * 0.08, x1 = w * 0.90; // 投手 → 本塁
-    final mid = h * 0.55;
-    // 縦・横の軸の倍率（変化量1.0 → 高さの35%）
-    final amp = h * 0.35;
-    // 到達点（ゾーン座標）。横から＝高さ z、上から＝左右 x（捕手から見た向きに反転）
-    final endOff = side ? -e.z.clamp(-2.0, 2.0) * h * 0.14 : e.x.clamp(-2.0, 2.0) * h * 0.14;
-    // breakDY は＋が落ちる向き、breakDX は＋が捕手から見て右（上から見た図では画面の上）
-    final bend = side ? e.breakDY * amp : -e.breakDX * amp;
-    final start = Offset(x0, side ? h * 0.30 : mid);
-    final end = Offset(x1, mid + endOff);
-    // 投球アニメと同じ曲がり方（終盤に大きく曲がる）
-    Offset at(double q) {
-      final straight = Offset.lerp(start, end - Offset(0, bend), q)!;
-      return straight + Offset(0, bend * pow(q, 2.2).toDouble());
-    }
-
-    // 地面・ゾーンの目印
-    final guide = Paint()..color = const Color(0xFF1E3350)..strokeWidth = 1;
-    if (side) {
-      canvas.drawLine(Offset(0, h * 0.92), Offset(w, h * 0.92), guide);
-      // ストライクゾーンの高さ
-      final zt = mid - h * 0.14, zb = mid + h * 0.14;
-      canvas.drawRect(Rect.fromLTRB(x1 - 3, zt, x1 + 3, zb), Paint()..color = const Color(0x558EA3BF));
-    } else {
-      final zl = mid - h * 0.14, zr = mid + h * 0.14;
-      canvas.drawRect(Rect.fromLTRB(x1 - 3, zl, x1 + 3, zr), Paint()..color = const Color(0x558EA3BF));
-    }
-    // 投手と本塁
-    canvas.drawCircle(start, 3.5, Paint()..color = const Color(0xFF8EA3BF));
-    _label(canvas, '投', Offset(x0 - 4, side ? h * 0.30 + 6 : mid + 6));
-    _label(canvas, '本塁', Offset(x1 - 10, h - 13));
-
-    // 変化しなかった場合（点線）
-    final straightEnd = end - Offset(0, bend);
-    final dash = Paint()..color = Colors.white38..strokeWidth = 1.2;
-    const n = 26;
-    for (int i = 0; i < n; i += 2) {
-      canvas.drawLine(Offset.lerp(start, straightEnd, i / n)!, Offset.lerp(start, straightEnd, (i + 1) / n)!, dash);
-    }
-    // 実際の軌道（途中まで）
-    final col = e.result.isEmpty || progress < 1 ? Colors.white : pitchResultColor(e);
-    final path = Path()..moveTo(start.dx, start.dy);
-    final pmax = progress.clamp(0.0, 1.0);
-    for (double q = 0.02; q <= pmax + 1e-9; q += 0.02) {
-      final p = at(q);
-      path.lineTo(p.dx, p.dy);
-    }
-    canvas.drawPath(path, Paint()..color = col..style = PaintingStyle.stroke..strokeWidth = 2.4..strokeCap = StrokeCap.round);
-    final head = at(pmax);
-    canvas.drawCircle(head, 4.5, Paint()..color = col);
-    // 変化量の矢印（到達後）
-    if (pmax >= 1 && bend.abs() > 2) {
-      final a = Paint()..color = const Color(0xFFC6F24E)..strokeWidth = 1.4;
-      canvas.drawLine(Offset(x1 + 8, straightEnd.dy), Offset(x1 + 8, end.dy), a);
-      final dir = end.dy > straightEnd.dy ? 1.0 : -1.0;
-      canvas.drawLine(Offset(x1 + 8, end.dy), Offset(x1 + 5, end.dy - dir * 4), a);
-      canvas.drawLine(Offset(x1 + 8, end.dy), Offset(x1 + 11, end.dy - dir * 4), a);
-      // 曲がり始め（変化の半分を超えるあたり）
-      final kink = at(0.55);
-      canvas.drawCircle(kink, 2.5, Paint()..color = const Color(0xFFC6F24E));
-    }
-  }
-
-  void _label(Canvas canvas, String s, Offset o) {
-    final tp = TextPainter(text: TextSpan(text: s, style: const TextStyle(color: Color(0xFF8EA3BF), fontSize: 9.5)), textDirection: TextDirection.ltr)..layout();
-    tp.paint(canvas, o);
-  }
-
-  @override
-  bool shouldRepaint(covariant _BreakPainter old) => old.e != e || old.progress != progress;
 }

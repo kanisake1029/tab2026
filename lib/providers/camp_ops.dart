@@ -231,7 +231,7 @@ extension CampOps on AppState {
     }
     if (!byPos.containsKey('DH')) {
       Player? best;
-      double dhScore(Player p) => scores[p.id]! + (p.contactLeft + p.contactRight + p.power + p.eye) * 0.08;
+      double dhScore(Player p) => scores[p.id]! + (p.contact * 2 + p.power + p.eye) * 0.08;
       for (final p in fielders) {
         if (usedIds.contains(p.id)) continue;
         if (best == null || dhScore(p) > dhScore(best)) best = p;
@@ -244,7 +244,7 @@ extension CampOps on AppState {
     final entries = byPos.entries.map((e) => LineupEntry(playerId: e.value.id, position: e.key)).toList();
     entries.sort((a, b) {
       final pa = byId[a.playerId]!, pb = byId[b.playerId]!;
-      return (pb.contactRight + pb.power + pb.eye).compareTo(pa.contactRight + pa.power + pa.eye);
+      return (pb.contact + pb.power + pb.eye).compareTo(pa.contact + pa.power + pa.eye);
     });
     return [...entries.skip(3).take(2), ...entries.take(3), ...entries.skip(5)];
   }
@@ -398,7 +398,7 @@ extension CampOps on AppState {
           final b = off.$1[bat[side] % 9];
           bat[side]++;
           final s = b.thirdStats, ps = pit.thirdStats;
-          final c = (b.contactLeft + b.contactRight) / 2.0 + b.conditionAt(d) * 2;
+          final c = b.contactVs(pit) + b.conditionAt(d) * 2;
           var scored = 0;
           void home1(Player? x) {
             if (x == null) return;

@@ -2,6 +2,7 @@ import 'dart:math';
 import '../models/amateur.dart';
 import '../utils/name_data.dart';
 import '../utils/town_data.dart';
+import 'draft_engine.dart';
 import 'other_league_engine.dart';
 import 'amateur_season.dart';
 
@@ -156,6 +157,8 @@ class AmateurEngine {
       p.age++;
       final grow = p.age <= 22 ? 3.0 + (p.talent - 50) * 0.07 : (p.age <= 26 ? 1.5 + (p.talent - 50) * 0.04 : (p.age <= 30 ? 0.0 : -1.0));
       OtherLeagueEngine.shiftAbility(p, grow + _g(r) * 1.5);
+      // 進学・入社してから伸びても、アマチュアの上限（74）は超えない（怪物は別）
+      if (p.ovr > 69 && !DraftEngine.isStar(p)) DraftEngine.fitOvr(p, DraftEngine.squeeze(p.ovr), r);
       if (ap.grade >= finalGrade(t.kind)) {
         // 卒業（指名された選手は、指名のときにもう抜けている）
         final x = r.nextDouble();

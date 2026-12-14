@@ -2,8 +2,6 @@ import 'package:flutter/material.dart';
 import '../../models/player.dart';
 import '../../models/team.dart';
 import '../../providers/app_state.dart';
-import '../../utils/app_theme.dart';
-import '../../utils/grade_utils.dart';
 import '../../widgets/player_detail_dialog.dart';
 import '../../widgets/player_row.dart';
 
@@ -26,34 +24,6 @@ Widget orderDraggable({required bool longPress, required String data, required W
     return LongPressDraggable<String>(data: data, feedback: feedback, childWhenDragging: childWhenDragging, delay: const Duration(milliseconds: 280), child: child);
   }
   return Draggable<String>(data: data, feedback: feedback, childWhenDragging: childWhenDragging, child: child);
-}
-
-/// 選手の表示部分を自由に作れる版。タップで簡易パネル、ダブルタップで詳細
-Widget buildPlayerTap(
-  BuildContext context,
-  Player p,
-  AppState appState,
-  Team team,
-  VoidCallback onRosterChanged, {
-  bool isReadOnly = true,
-  required Widget Function(bool selected) builder,
-}) {
-  Future<void> openDetail() async {
-    await showDialog(
-      context: context,
-      builder: (context) => PlayerDetailDialog(player: p, appState: appState, team: team, isReadOnly: isReadOnly, onRosterChanged: onRosterChanged),
-    );
-    onRosterChanged();
-  }
-
-  return ValueListenableBuilder<Player?>(
-    valueListenable: selectedOrderPlayer,
-    builder: (context, sel, _) => InkWell(
-      onTap: () => selectedOrderPlayer.value = p,
-      onDoubleTap: openDetail,
-      child: builder(identical(sel, p)),
-    ),
-  );
 }
 
 /// オーダー画面の共通の1行（タップで「選んだ選手の能力」に表示、ダブルタップで詳細）
@@ -106,29 +76,5 @@ int fieldingAt(Player p, String pos) {
     case '右': return p.fieldRF;
   }
   return 0;
-}
-
-Widget buildStatItem(String label, int val) {
-  String grade = GradeUtils.getGrade(val);
-  Color c = AppTheme.getGradeColor(grade);
-  return Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Text('$label:', style: const TextStyle(color: Colors.grey, fontSize: 12)),
-      Text(grade, style: TextStyle(color: c, fontWeight: FontWeight.bold, fontSize: 14)),
-      Text('$val', style: const TextStyle(color: Colors.black54, fontSize: 12)),
-      const SizedBox(width: 8),
-    ],
-  );
-}
-
-Widget buildTrajectoryStat(int traj) {
-  Color c = AppTheme.getTrajectoryColor(traj);
-  return Column(
-    children: [
-      const Text('弾道', style: TextStyle(color: Colors.grey, fontSize: 9)),
-      Text(traj.toString(), style: TextStyle(color: c, fontWeight: FontWeight.bold, fontSize: 14)),
-    ],
-  );
 }
 

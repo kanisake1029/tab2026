@@ -36,8 +36,6 @@ void year(Player p, double coach, int lab, Random r) {
 
 void main() {
   test('growth mult', () async {
-    GrowthEngine.highK = double.parse(Platform.environment['HIGHK'] ?? '150');
-    print('highK ${GrowthEngine.highK}');
     SharedPreferences.setMockInitialValues({});
     final tmp = File('${Directory.systemTemp.path}/s25_gmult.sqlite');
     await File('backup/s25_phone_open.sqlite').copy(tmp.path);

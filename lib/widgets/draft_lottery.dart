@@ -102,7 +102,7 @@ class _LotteryState extends State<_Lottery> with TickerProviderStateMixin {
           // 結果のバナー
           AnimatedBuilder(
             animation: _burst,
-            builder: (_, __) {
+            builder: (_, _) {
               final t = Curves.elasticOut.transform(_burst.value.clamp(0.0, 1.0));
               if (_burst.value == 0) return const SizedBox(height: 90);
               return SizedBox(
@@ -151,7 +151,7 @@ class _LotteryState extends State<_Lottery> with TickerProviderStateMixin {
       onTap: () => _tap(i),
       child: AnimatedBuilder(
         animation: _flip,
-        builder: (_, __) {
+        builder: (_, _) {
           // 開封：封筒が縦に回って、中のくじが見える
           final a = _flip.value * pi;
           final showInside = _flip.value > 0.5;

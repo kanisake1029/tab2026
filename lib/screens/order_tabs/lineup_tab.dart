@@ -809,7 +809,7 @@ class _LineupTabState extends State<LineupTab> {
   Widget _benchCard() {
     final bench = _benchFielders;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('${_lv == 1 ? '控え野手' : '${_lv}軍の控え野手'} ${bench.length}人', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
+      Text('${_lv == 1 ? '控え野手' : '$_lv軍の控え野手'} ${bench.length}人', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
       Text(_narrow ? '長押しでスタメンへドラッグして交代' : 'スタメンへドラッグして交代', style: const TextStyle(fontSize: 11.5, color: _sub)),
       const SizedBox(height: 6),
       if (bench.isEmpty)

@@ -38,7 +38,7 @@ import '../widgets/player_detail_dialog.dart' show showPlayerDetail;
 class HomeScreen extends StatefulWidget {
   final AppState appState;
   final void Function(int tab)? onNavigate; // 2=オーダー など
-  const HomeScreen({Key? key, required this.appState, this.onNavigate}) : super(key: key);
+  const HomeScreen({super.key, required this.appState, this.onNavigate});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -165,7 +165,7 @@ class _HomeScreenState extends State<HomeScreen> {
           style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 10)),
         ),
         if (app.myFin != null)
-          Text('資金 ${oku(app.myFin!.funds)}　人気 ${app.myFin!.popularity}　オーナー満足度 ${app.myFin!.ownerSat}',
+          Text('資金 ${oku(app.myFin!.funds)}　ファン ${(app.myFin!.fans / 10000).round()}万人　オーナー満足度 ${app.myFin!.ownerSat}',
               style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: app.myFin!.ownerSat < 35 ? const Color(0xFFB91C1C) : const Color(0xFF475569))),
         if (mine != null) ...[
           Text('${mine.w}-${mine.l}-${mine.d}', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
@@ -492,9 +492,9 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!app.offAfterSeason) return null;
       final y = app.startYear - 1;
       return _card(
-        title: '${y}年シーズン',
+        title: '$y年シーズン',
         action: TextButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AwardsScreen(appState: app, year: y))), child: const Text('表彰を見る')),
-        child: Text(app.myCareer.isNotEmpty && app.myCareer.last['year'] == y ? '${app.myCareer.last['teamName']}：${app.myCareer.last['w']}勝${app.myCareer.last['l']}敗${app.myCareer.last['d']}分　${app.myCareer.last['rank']}位${app.myCareer.last['champion'] == true ? '・日本一' : (app.myCareer.last['pennant'] == true ? '・リーグ優勝' : '')}' : '${y}年のシーズンは終了しました', style: const TextStyle(fontSize: 13)),
+        child: Text(app.myCareer.isNotEmpty && app.myCareer.last['year'] == y ? '${app.myCareer.last['teamName']}：${app.myCareer.last['w']}勝${app.myCareer.last['l']}敗${app.myCareer.last['d']}分　${app.myCareer.last['rank']}位${app.myCareer.last['champion'] == true ? '・日本一' : (app.myCareer.last['pennant'] == true ? '・リーグ優勝' : '')}' : '$y年のシーズンは終了しました', style: const TextStyle(fontSize: 13)),
       );
     }
     final rows = <Widget>[];
@@ -503,7 +503,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final (h, l, d, _) = s.tally(app.matches);
       final status = s.winner.isNotEmpty
           ? '${teamShort(app.teamById(s.winner)!)} 勝ち抜け'
-          : (lo == null ? '相手を待っています' : '${h}勝${l}敗${d > 0 ? '${d}分' : ''}');
+          : (lo == null ? '相手を待っています' : '$h勝$l敗${d > 0 ? '$d分' : ''}');
       rows.add(Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(children: [
@@ -515,7 +515,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     final year = app.startYear;
     return _card(
-      title: app.champion != null ? '${year}年 日本一：${app.champion!.name}' : 'ポストシーズン',
+      title: app.champion != null ? '$year年 日本一：${app.champion!.name}' : 'ポストシーズン',
       action: app.seasonFinished
           ? TextButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AwardsScreen(appState: app, year: year))), child: const Text('表彰を見る'))
           : null,
@@ -533,7 +533,7 @@ class _HomeScreenState extends State<HomeScreen> {
         if (title != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
-            child: Row(children: [Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15))), if (action != null) action]),
+            child: Row(children: [Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15))), ?action]),
           ),
         child,
       ]),
@@ -1018,10 +1018,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     // 過去3年分：newsLog[selYear]（今年分は app.news も重複なくマージ）
-    final rawNews = <String>[
+    final rawNews = <String>{
       ...?app.newsLog[selYear],
       if (selYear == today.year) ...app.news,
-    ].toSet().toList();
+    }.toList();
     // お知らせから（まとめ行・戦力外・FA宣言・自由契約退団・支配下登録・再契約は下の球団×日付バッチで束ねる）
     for (final n in rawNews) {
       final (date, text) = NewsKind.split(n);

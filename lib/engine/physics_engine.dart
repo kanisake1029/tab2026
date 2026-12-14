@@ -4,24 +4,6 @@ import 'ball_flight.dart';
 import 'environment.dart';
 import 'vec3.dart';
 
-// 球種の定義
-class PitchType {
-  final String name;
-  final double speedRatio;     
-  final double horizontalBreak; 
-  final double verticalBreak;   
-  final double heaviness;       
-
-  const PitchType(this.name, this.speedRatio, this.horizontalBreak, this.verticalBreak, this.heaviness);
-}
-
-class PitchTypes {
-  static const fastball = PitchType('ストレート', 1.0, 0.0, 0.0, 1.0);
-  static const slider = PitchType('スライダー', 0.90, 30.0, -10.0, 0.9);
-  static const curve = PitchType('カーブ', 0.80, 15.0, -40.0, 0.8);
-  static const fork = PitchType('フォーク', 0.88, 0.0, -50.0, 1.2);
-}
-
 class PhysicsConstants {
   static const double ballMass = 0.150; 
   static const double ballCircumference = 0.23; 
@@ -57,67 +39,6 @@ class PhysicsEngine {
   static double battedDrag = 1.055;
   /// 外野の芝（本塁から 40m より外）の転がりの抵抗の倍率（二塁打が多すぎないように +18%）
   static double ofRollMul = 1.18;
-  final Random _rand = Random();
-
-  HitVector calculateHit({
-    required int maxVelocity, 
-    required int pitchPower, 
-    required PitchType pitchType,
-    required int sharpness, 
-    required int breakAmount, 
-    required int batterPower, 
-    required int batterMeet, 
-    required int batterTrajectory
-  }) {
-    double pitchSpeed = maxVelocity * pitchType.speedRatio;
-    
-    // キレ・変化量による空振り率の増加 (空振り率を大幅アップ)
-    double lateBreakFactor = (sharpness / 100.0) * (pitchType.horizontalBreak.abs() + pitchType.verticalBreak.abs()) * (breakAmount / 100.0);
-    double whiffProb = 0.25 + (lateBreakFactor * 0.005) - (batterMeet * 0.002); 
-    
-    if (_rand.nextDouble() < whiffProb) {
-       return HitVector(0, 0, 0, 0, isWhiff: true);
-    }
-
-    // ミートポイントのズレ計算
-    double baseZOffset = (_rand.nextDouble() - 0.5) * 0.10 * (1.1 - batterMeet / 100.0); 
-    // フォークだと上を叩いてしまう＝プラス方向のズレ(ゴロ)
-    baseZOffset -= (pitchType.verticalBreak * (breakAmount / 100.0) * 0.0006); 
-    baseZOffset = baseZOffset.clamp(-0.05, 0.05);
-
-    double baseXOffset = (_rand.nextDouble() - 0.5) * 0.10 * (1.1 - batterMeet / 100.0);
-    baseXOffset -= (pitchType.horizontalBreak * (breakAmount / 100.0) * 0.0006);
-    baseXOffset = baseXOffset.clamp(-0.05, 0.05);
-
-    // スイング軌道 (弾道1=0度(水平), 弾道2=5度, 弾道3=10度, 弾道4=15度)
-    double swingPlaneAngle = (batterTrajectory - 1) * 5.0;
-
-    // スイングスピードを低下（HR率と打率の調整）
-    double vSwing = (75.0 + batterPower * 0.45) * 1000 / 3600; 
-    double vPitch = pitchSpeed * 1000 / 3600; 
-
-    double offsetDist = sqrt(baseZOffset*baseZOffset + baseXOffset*baseXOffset);
-    double offsetPenalty = cos(offsetDist * 25); 
-    if (offsetPenalty < 0.1) offsetPenalty = 0.1;
-
-    double heaviness = pitchType.heaviness * (pitchPower / 100.0);
-    double ea = (0.41 - 0.16) / 1.16; 
-    double effectiveEa = (ea * offsetPenalty) - (heaviness * 0.03);
-
-    double vExit = effectiveEa * vPitch + (1 + effectiveEa) * vSwing;
-
-    // レベルスイング(0度)でボールの真ん中を叩けば0度（地面と平行）
-    // 上を叩く(zOffset > 0)とマイナス角度（ゴロ）
-    double hitAngleFromCenter = -baseZOffset * 1000.0; 
-    double launchAngle = swingPlaneAngle + hitAngleFromCenter;
-
-    double horizontalAngle = -baseXOffset * 1000.0; 
-    horizontalAngle = horizontalAngle.clamp(-45.0, 45.0);
-
-    double backspin = (-baseZOffset * 50000) - (pitchPower * 10);
-
-    return HitVector(vExit, launchAngle, horizontalAngle, backspin, isWhiff: false);
-  }
 
   /// 打球の飛び方：重力・空気抵抗・マグヌス力（投球と同じ式）・風、地面の跳ね方は落ちた場所の地面（芝・土）で
   ///  0.05 秒ごとの点を返す（守備・描画はこの間隔で読む）。中では 0.005 秒刻みの RK4
@@ -147,7 +68,7 @@ class PhysicsEngine {
         // 球場ごとの飛びやすさ（carry）と、よく吹く風は上空（スタンドより上：高さ 12m から 20m にかけて効き始める）の空気の流れ。
         //  低いライナーやゴロには効かない（本塁打と深いフライの出やすさだけが球場で変わる）
         final aloft = ((p.z - 12) / 8).clamp(0.0, 1.0);
-        final dm = battedDrag * (1 + (Stadium.current.carry - 1) * aloft);
+        final dm = battedDrag * (1 + (st.carry - 1) * aloft);
         V3 acc(V3 vv) => BallFlight.accel(vv, airT, omega, rho: e.rho, wind: e.wind, dragMul: dm);
         final a1 = acc(v), a2 = acc(v + a1 * (dt / 2)), a3 = acc(v + a2 * (dt / 2)), a4 = acc(v + a3 * dt);
         final np = p + (v + (v + a1 * (dt / 2)) * 2 + (v + a2 * (dt / 2)) * 2 + (v + a3 * dt)) * (dt / 6);

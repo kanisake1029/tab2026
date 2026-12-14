@@ -120,9 +120,11 @@ class FieldingGen {
     final take = min(pool.length, need + (r.nextDouble() < 0.25 ? 1 : 0));
     final good = pool.take(take).toSet();
     // 左翼手型は右翼を必ず
-    if (mainPos == '左翼手' && !good.contains('右翼手')) good
+    if (mainPos == '左翼手' && !good.contains('右翼手')) {
+      good
       ..remove(good.first)
       ..add('右翼手');
+    }
     // 型のサブポジションのほかに、ランダムに2つ（F 35〜50。捕手は除く）
     final extra = (positions.where((p) => p != mainPos && p != '捕手' && !good.contains(p)).toList()..shuffle(r)).take(2).toSet();
     for (final p in positions) {

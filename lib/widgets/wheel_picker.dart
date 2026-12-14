@@ -42,7 +42,7 @@ Future<T?> showWheelPicker<T>(
         ]),
       ),
     ),
-  );
+  ).whenComplete(ctl.dispose);
 }
 
 /// 大きさを揃えた選択ボタンの並び（横幅・高さを統一）

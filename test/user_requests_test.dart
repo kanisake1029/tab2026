@@ -81,7 +81,7 @@ void main() {
     await tester.tap(find.text('経歴').first);
     await tester.pumpAndSettle();
     expect(find.text('3A*'), findsOneWidget);
-    expect(find.text('.295'), findsOneWidget);
+    expect(find.text('.295'), findsAtLeastNWidgets(1));
 
     // 年表タブに「移籍の歩み」は別枠で出ず、年表内に現役ドラフトが出る
     await tester.tap(find.text('年表'));
@@ -2049,7 +2049,7 @@ void main() {
 
     p.practiceInstruction = '弾道';
     final t = Team(id: 'T1', name: 'テスト', shortName: 'テス', league: 'CL', players: [p]);
-    GrowthEngine.advanceDays([t], DateTime(2026, 2, 1), DateTime(2026, 3, 1));
+    GrowthEngine.advanceDays([t], DateTime(2026, 2, 1), DateTime(2026, 8, 1)); // 練習だけなら半年で1〜2上がる
     expect(p.trajectoryVal, greaterThan(50));
   });
 

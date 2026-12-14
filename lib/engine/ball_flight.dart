@@ -142,7 +142,9 @@ class AimSolver {
       final a = (fy.cross.x - f.cross.x) / h, c = (fy.cross.z - f.cross.z) / h;
       final b = (fp.cross.x - f.cross.x) / h, dd = (fp.cross.z - f.cross.z) / h;
       final det = a * dd - b * c;
-      solver = AimSolver._([dd / det, -b / det, -c / det, a / det]);
+      solver = det.abs() < 1e-12
+          ? AimSolver._(const [0, 0, 0, 0])
+          : AimSolver._([dd / det, -b / det, -c / det, a / det]);
     }
     final j = solver.jacInv;
     var it = 0;

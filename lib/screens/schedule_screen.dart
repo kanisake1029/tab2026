@@ -16,7 +16,7 @@ import 'match_detail_screen.dart';
 ///  日付を選ぶと右（狭い画面では下）にその日の試合結果・スコア・相手別の対戦成績
 class ScheduleScreen extends StatefulWidget {
   final AppState appState;
-  const ScheduleScreen({Key? key, required this.appState}) : super(key: key);
+  const ScheduleScreen({super.key, required this.appState});
 
   @override
   State<ScheduleScreen> createState() => _ScheduleScreenState();
@@ -542,7 +542,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       if (bs is Map) {
         bs.forEach((k, v) {
           final hr = (v is Map ? v['hr'] : 0) ?? 0;
-          if (hr is int && hr > 0) hrs.add(who(t, '$k', hr > 1 ? '${hr}本' : null));
+          if (hr is int && hr > 0) hrs.add(who(t, '$k', hr > 1 ? '$hr本' : null));
         });
       }
     }
@@ -568,7 +568,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       if (d == 'H') h++;
       if (d == 'S') sv++;
     }
-    return '${w}勝${l}敗${h > 0 ? '${h}H' : ''}${sv > 0 ? '${sv}S' : ''}';
+    return '$w勝$l敗${h > 0 ? '${h}H' : ''}${sv > 0 ? '${sv}S' : ''}';
   }
 
   /// その試合で先発した投手（投手成績の最初の行）

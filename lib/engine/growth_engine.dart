@@ -3,6 +3,7 @@ import 'velo.dart';
 import '../models/player.dart';
 import '../models/team.dart';
 import 'growth_curve.dart';
+import 'body_gen.dart';
 
 /// 成長フェーズ。早熟・普通・晩成は「全盛期がいつ来るか」を決める
 enum GrowthPhase {
@@ -97,6 +98,8 @@ class GrowthEngine {
 
   /// 球速：150km で +1 に要る経験値（6km 速くなるごとに2倍）
   static const veloBase = 3300;
+  /// 球速・球種（キレ・重さ・変化量）に要る経験値の倍率：全体の成長をゆるめても、投手の球が年々弱くならないように
+  static double veloCost = 0.35, pitchTypeCost = 0.9;
   /// 守備適性・球種（キレ・重さ・変化量）は伸びやすい（守備位置・球種が多いほど、1つずつの練習が薄くなるため）
   static const easyBase = 900;
   static const double easyCurve = 22;
@@ -203,14 +206,32 @@ class GrowthEngine {
   /// +1 に必要な経験値：base × 2^((値−60)÷curve)。例 base 1150・curve 16 なら 60：1150、76：2300、92：4600
   static int needExp(GrowthStat s, int v) {
     // 球速は km で：150km で veloBase、6km 速くなるごとに2倍。150km より下は12kmごとに半分
-    if (s.key == 'velocity') return (s.base * pow(2, (v - 150) / (v < 150 ? 12 : 6))).round().clamp(300, 200000);
+    if (s.key == 'velocity') return (s.base * veloCost * pow(2, (v - 150) / (v < 150 ? 12 : 6)) * expCostScale).round().clamp(300, 200000);
     final l = levelOf(s, v);
-    final over = max(0, l - 80); // 80 から先は少しずつ重く（90 ちょうどで止まる選手が固まらないように、なだらかに）
-    return (s.base * pow(2, (l - 60) / s.curve + over * over / highK)).round().clamp(100, 400000);
+    // 80 から先の急な壁はなくした（みんなが 80 前後で止まって差がつかなかったので。2026-12-10）。一本のなだらかな曲線で、伸びは成長率にほぼ比例する
+    if (s.key == 'power') return (s.base * powerCost * pow(2, (l - 60) / s.curve / powerCurveScale) * expCostScale).round().clamp(100, 400000);
+    return (s.base * skillCost(s) * pow(2, (l - 60) / s.curve / curveScale) * expCostScale).round().clamp(100, 400000);
   }
 
-  /// 80 から先の重さ：(値−80)²÷highK だけ 2 倍を重ねる（90 で ×2^(100/highK)、100 で ×2^(400/highK)）
-  static double highK = 50;
+  /// 技術（ミート・球威・制球）の伸びにくさ：要る経験値の倍率。スタメン級が 70 前後に落ち着くように合わせる
+  static double contactCost = 1.6, pitchSkillCost = 1.6;
+  /// 選球眼（ミートと同じ伸びにくさ）・捕球・肩・送球（年々下がって、リーグの打率が上がらないように少し伸びやすく。2026-12-14）
+  static double eyeCost = 1.6, catchCost = 0.55, armCost = 0.7, throwCost = 0.55;
+  static double skillCost(GrowthStat s) => switch (s.key) { 'contactLeft' || 'contactRight' => contactCost, 'pitchPower' || 'control' => pitchSkillCost, 'eye' => eyeCost, 'catchSkill' => catchCost, 'arm' => armCost, 'throwAccuracy' => throwCost, _ => s.key.startsWith('pitch:') ? pitchTypeCost : 1.0 };
+
+  /// パワーだけの伸びにくさ（バットの速さは体格で決まる分が大きく、練習では伸びにくい）：要る経験値の倍率と、曲線のなだらかさ
+  ///  2026-12-13：全体の成長をゆるめた（rateLevel 0.45）ので、パワーは以前と同じ伸びになるよう 3.0 → 2.1（90台の強打者が残るように）
+  static double powerCost = 2.1, powerCurveScale = 1.5;
+  /// 骨格の差：体の大きさ（BodyGen.frame）1 につき、パワーが powerFrameK だけ低い選手と同じ伸びやすさになる（大きい選手はパワーが付きやすく、細身の選手は付きにくい）
+  static double powerFrameK = 12;
+  /// パワー（スイングの速さ）の衰え（段階数／年）：過渡期・衰退期。技術（ミートなど）より早く落ち始め、走力・肩よりはゆるやか
+  static double powerDeclineT = 1.0, powerDeclineD = 2.5;
+  static double frameOf(Player p) => BodyGen.frame(p.id, p.height, bodyWeight: p.bodyWeight);
+  /// 曲線のなだらかさ：値が curve×これ だけ上がるごとに要る経験値が2倍（1.5：base 1150・curve 16 なら 24 ごとに2倍）
+  static double curveScale = 1.5;
+  /// 伸びの大きさ（要る経験値を 1÷これ 倍に）。入団時を高めにしたので、キャリアで並の選手が 10〜15 伸びるくらい（tool/balance/zz_growth_dist_test.dart）
+  static double expScale = 0.5;
+  static double get expCostScale => 1 / expScale;
 
   /// 成長フェーズの経験値の倍率（能力ごと）。円熟の選手は、過渡期も技術を全盛期と同じように伸ばす
   static double phaseMult(Player p, GrowthStat s, [GrowthPhase? ph]) {
@@ -225,7 +246,13 @@ class GrowthEngine {
   /// EXP を足し（マイナスなら引き）、必要量ごとに能力を上げ下げする。変化した量を返す
   static int addExp(Player p, GrowthStat s, double amount) {
     if (amount == 0) return 0;
-    final effAmount = (s.key == 'trajectoryVal' && amount > 0) ? amount * trajectoryPowerMult(p.power) : amount;
+    final effAmount = amount <= 0
+        ? amount
+        : s.key == 'trajectoryVal'
+            ? amount * trajectoryPowerMult(p.power)
+            : s.key == 'power'
+                ? amount * pow(2, frameOf(p) * powerFrameK / s.curve / powerCurveScale)
+                : amount;
     var e = (p.exp[s.key] ?? 0) + effAmount.round();
     var v = s.get(p);
     final before = v;
@@ -244,13 +271,22 @@ class GrowthEngine {
     return v - before;
   }
 
+  // ---------- 成長率（リーグ平均との差） ----------
+  /// 1軍の選手の成長率の平均（年度替わりと読み込みのときに AppState が入れる）。0 なら補正しない
+  static double leagueRate = 0;
+  /// リーグ平均の選手の成長の速さ。新人の素質は下げずに、12年進めてもスタメンのパワーが平均 70 前後・ばらつき 10 に落ち着く値（tool/balance/zz_long_season_test.dart）
+  static double rateLevel = 0.45;
+
+  /// 経験値にかける成長率：リーグ平均の選手が rateLevel になるようにそろえる。素質の高い新人が増えても、リーグ全体の能力が上がり続けない（選手どうしの差はそのまま）
+  static double rate(Player p) => leagueRate <= 0 ? p.growthRate : p.growthRate * rateLevel / leagueRate;
+
   // ---------- 試合の経験値 ----------
   /// 試合に出た選手に経験値を入れる（全能力に。level：1軍 1.0、2軍 0.5、3軍 0.3）
   ///  野手は1試合ごと、投手は1登板ごと＋投げたイニング（アウトの数）ごと
   ///  coach：能力ごとの倍率（コーチ・設備・転向・2軍／3軍監督の育成眼。練習と同じ）。無ければ 1
   static void gameExp(Player p, double level, {double innings = 0, double Function(GrowthStat)? coach}) {
     final raw = p.isPitcher ? pitcherAppExp + pitcherInningExp * innings : gameExpBase;
-    final base = raw * level * p.growthRate;
+    final base = raw * level * rate(p);
     final ph = phaseOf(p);
     for (final s in allStatsOf(p)) {
       addExp(p, s, base * phaseMult(p, s, ph) * s.weight * (coach == null ? 1.0 : coach(s)));
@@ -333,7 +369,7 @@ class GrowthEngine {
     } else {
       cands['対左ミート'] = p.contactLeft;
       cands['対右ミート'] = p.contactRight;
-      cands['パワー'] = p.power;
+      cands['パワー'] = (p.power - frameOf(p) * powerFrameK).round(); // 体格に合わせて：細身の選手に無理にパワーを付けさせない
       cands['選球眼'] = p.eye;
       cands['走力'] = p.run;
       cands['捕球'] = p.catchSkill;
@@ -389,7 +425,7 @@ class GrowthEngine {
           final eye = p.ikusei ? eye3 : (farm ? eye2 : 100); // 2軍の選手は2軍監督、育成選手は3軍監督が練習を見る
           final menu = practiceMenu(p, eye: eye, date: d);
           final dev = farm && devEye != null ? 0.85 + eye / 100 * 0.3 : 1.0;
-          final plain = practiceExpBase * cm * p.growthRate * dev;
+          final plain = practiceExpBase * cm * rate(p) * dev;
           final ph = phaseOf(p);
           final targets = practiceTargets(p, menu: menu);
           for (final s in targets) {
@@ -527,10 +563,10 @@ class GrowthEngine {
     double d;
     switch (phase) {
       case GrowthPhase.transition:
-        d = isBody ? 2.0 : 0;
+        d = isBody ? 2.0 : (s.key == 'power' ? powerDeclineT : 0);
         break;
       case GrowthPhase.decline:
-        d = isBody ? 3.8 : 1.7 * (GrowthCurve.mature(p) ? 0.5 : 1.0);
+        d = isBody ? 3.8 : s.key == 'power' ? powerDeclineD : 1.7 * (GrowthCurve.mature(p) ? 0.5 : 1.0);
         break;
       default:
         return 0;

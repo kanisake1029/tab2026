@@ -25,6 +25,7 @@ extension OtherOps on AppState {
     if (otherWorld == null) {
       // 今年の1月1日から作って今日まで進める（シーズンの途中で始めても、ここまでの成績がある）
       otherWorld = OtherLeagueEngine.generate(DateTime(currentDate.year, 1, 1), currentDate.year);
+      _otherAlign();
       _otherForceSave = true;
     }
     if (await db.getKv('olTalentV2') != '1' && otherWorld != null) {
@@ -79,6 +80,18 @@ extension OtherOps on AppState {
     _otherForceSave = true;
   }
 
+  /// 他リーグの水準を NPB の1軍（スタメンの打者のミート・パワー、1軍の投手の球威・制球）に合わせる（序列は OtherLeagueEngine.levelGap）
+  void _otherAlign() {
+    final w = otherWorld;
+    if (w == null) return;
+    final npb = teams.where((t) => t.league == 'CL' || t.league == 'PL').toList();
+    final bats = [for (final t in npb) for (final e in t.lineup) ...t.players.where((p) => p.id == e.playerId && !p.isPitcher)];
+    final pits = [for (final t in npb) for (final id in t.roster1G) ...t.players.where((p) => p.id == id && p.isPitcher)];
+    if (bats.isEmpty || pits.isEmpty) return;
+    double avg(Iterable<double> l) => l.reduce((a, b) => a + b) / l.length;
+    OtherLeagueEngine.alignLevels(w, avg(bats.map((p) => (p.contact + p.power) / 2)), avg(pits.map((p) => (p.pitchPower + p.control) / 2)));
+  }
+
   /// 他リーグを to の前日まで進める（毎日の試合、シーズンの終わり、1月1日の入れ替え）
   void _otherAdvance(DateTime to) {
     final w = otherWorld;
@@ -91,6 +104,7 @@ extension OtherOps on AppState {
         final retiredExNpb = <(Player, String, String)>[];
         final rNew = Random(d.year * 4241);
         final notes = OtherLeagueEngine.newYear(w, d.year, rNew, retiredExNpbOut: retiredExNpb);
+        _otherAlign();
         for (final (rp, fromNote, lastTeamName) in retiredExNpb) {
           final m = RegExp(r'（元(.+?)）').firstMatch(fromNote);
           final short = m?.group(1);
@@ -281,7 +295,7 @@ extension OtherOps on AppState {
   void _toMlbOrg(Player p, OTeam mlb, String how, String fromShort) {
     final w = otherWorld;
     if (w == null) return;
-    final mlbAvg = mlb.players.map((x) => x.ovr).reduce((a, b) => a + b) / mlb.players.length;
+    final mlbAvg = mlb.players.isEmpty ? 60.0 : mlb.players.map((x) => x.ovr).reduce((a, b) => a + b) / mlb.players.length;
     final t = p.ovr >= mlbAvg - 3 ? mlb : (w.teams.where((x) => x.leagueId == 'AAA' && x.org == mlb.id).firstOrNull ?? mlb);
     _joinOther(p, t, '${currentDate.year}年${currentDate.month}月 $howで${mlb.name}へ（元$fromShort）');
   }

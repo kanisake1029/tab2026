@@ -1,4 +1,4 @@
-﻿import 'dart:math';
+import 'dart:math';
 import 'batting_splits.dart';
 import 'pitch_catalog.dart';
 import 'condition_engine.dart';
@@ -22,6 +22,7 @@ import 'fielder_ai.dart';
 import 'play_resolver.dart';
 import 'defense_ai.dart';
 import 'spec_constants.dart';
+import 'grip_spin.dart';
 
 part 'match_models.dart';
 part 'match_pitch_call.dart';
@@ -59,9 +60,11 @@ class MatchSimulator {
   static double perceiveZ = 0.015, perceiveX = -0.003;
   /// ボール球に手を出す基本の確率（小さいほど四球が増える）
   /// 投手がゾーンを狙う割合のずらし（全体）
-  static double zoneAim = -0.05; // バランス検証で合わせた値（ゾーン内 約50%）
+  static double zoneAim = -0.17; // ゾーン内 約52%（2026-12-14：-0.05 では 57% で、ボール球が少なく四球が出なかった）
   /// 制球60を超えた1ごとに、ストライクを取りにいく割合を増やす分
-  static double ctrlZoneK = 0.0025;
+  static double ctrlZoneK = 0.005;
+  /// 制球のずれに合わせて、ゾーンで勝負する球の構えを内側へ寄せる強さ（ずれの何倍だけ内側か）
+  static double aimK = 0.8;
   /// 打者が直球系を待つ確率 = readFastBase + readFastMul × 直球系の割合
   static double readFastBase = 0.20, readFastMul = 0.80;
   /// 新しい打者の対応モデル（docs/batter_response_spec.md）を使うか
@@ -71,8 +74,53 @@ class MatchSimulator {
   /// 能力の対戦の基準合わせ：打者（ミート・パワー・選球眼）と投手（球速・球威・制球）の水準の中間が 60 になるように、両方を同じだけずらして計算する。
   ///  能力の差はそのまま。同じ能力どうしなら 30 対 30 も 90 対 90 も 60 対 60 と同じ結果になる。表示・記録の球速は本当の値
   static bool levelCenter = true;
+  /// 固定の物差し：能力の値がこれのとき、計算の上では 60（リーグの平均的な投手・打者）として扱う。
+  ///  能力の数字そのもので成績が決まる（リーグ全体の水準が動けば、リーグの打率も動く。2026-12-10。以前は対戦ごとに打者と投手の中間に寄せていた）
+  static double levelAnchor = 67.5;
+  /// パワーの効き（固定の物差しのとき。本塁打の差をミートより大きく：60 で年5本、100 で60本）
+  /// 直球の浮き・沈みへの慣れ：この投手の直球を1球見るごとに rideAdapt、最大 rideAdaptMax だけ差が縮む
+  static double rideAdapt = 0.08, rideAdaptMax = 0.6;
+  static double levelGainPow = 1.85; // （打撃の表に合わせ直し。2026-12-14。tool/balance/zz_batting_table_test.dart）。以前のメモ： パワー → バットの速さの傾き（2026-12-11 第4段：本塁打 60→5本 … 100→60本 に合わせた）
+  /// 打者の物差しのずれ（打者の能力だけ、これだけ高く扱う。投手と同じ数字でもリーグ平均の打率になるように）
+  static double batAnchorShift = 50;
+  /// ミート → 計算上のミート：72 のとき meetBase、1 あたり levelGainMeet（2026-12-13：以前は 0.3 で、ミートの差がほとんど出なかった）
+  static double levelGainMeet = 0.5, meetBase = 76;
+  /// 平均より低い側の傾き（ゆるやかに。60 の打者が打てなさすぎないように。2026-12-15）
+  static double levelGainMeetLow = 0.2, levelGainPowLow = 0.9;
+  /// 選球眼の「見え方」（球種の見極め・曲がりの追い方・予測のぶれ）の基準：この分だけ低く扱う（2026-12-14：以前の 60 の効きを 70 に）
+  static int eyeShift = 10;
+  /// 選球眼が「見え方」（打つほう）に効く強さ。1 だと、選球眼だけでリーグの打率が大きく動く（平均 60→75 で +.015）ので弱める。四球（見送る力）には関係しない
+  static double eyeHitK = 0.3;
+  /// 選球眼の「見送る力」：ボール球と見えた球に手を出す割合の倍率（能力 30・60・70・80・90・100）。
+  ///  四球（620打席）：60〜70 で NPB の平均（約50個）、90 で 90〜100個。tool/balance/zz_batting_table_test.dart
+  static List<double> chaseTable = [1.05, 0.75, 0.70, 0.64, 0.21, 0.11];
+  /// 選球眼が高い打者は、2ストライクまでは際どいストライクも見送って待つ（選球眼 70・80・90・100 のときの、振る割合の減り）
+  static List<double> waitTable = [0.0, 0.0, 0.16, 0.2];
+  static double _lerp(List<double> xs, List<double> ys, num x) {
+    if (x <= xs.first) return ys.first;
+    for (var i = 1; i < xs.length; i++) {
+      if (x <= xs[i]) return ys[i - 1] + (ys[i] - ys[i - 1]) * (x - xs[i - 1]) / (xs[i] - xs[i - 1]);
+    }
+    return ys.last;
+  }
+  /// 通過点の見誤り（見込めなかった曲がり・予測のぶれ）の倍率（能力 30・60・70・80・90・100）。振るかどうかの判断だけに使う
+  static List<double> seeTable = [1.15, 0.91, 0.87, 0.8, 0.25, 0.17];
+  static double seeOf(num eye) => _lerp(const [30, 60, 70, 80, 90, 100], seeTable, eye);
+  static double chaseOf(num eye) => _lerp(const [30, 60, 70, 80, 90, 100], chaseTable, eye);
+  static double waitOf(num eye) => _lerp(const [70, 80, 90, 100], waitTable, eye);
+  /// 球威：手元で伸びる・食い込む球ほど、打者の予測がぶれて、思った所へバットが行かない（平均の球威 stuffMid を基準に1ごと）。
+  ///  平均的な投手が相手の打撃の表は動かさず、投手の能力の差だけを大きくする（2026-12-14。目標：総合 A80 で防御率 1.8〜2.0、S90 は0点台）
+  static double stuffBlurK = 0.04, stuffMid = 73;
+  /// 平均より下の球威は、差の効きを小さくする（弱い投手が打ち込まれすぎないように）
+  static double stuffLow = 0.2;
+  static double _stuffDiff(num stuff) => stuff >= stuffMid ? stuff - stuffMid : (stuff - stuffMid) * stuffLow;
+  /// 球威の高い球には差し込まれて、自分のスイングができない（バットの速さが1ごとに stuffSlowK 落ちる）＝当たっても飛ばない
+  static double stuffSlowK = 0.004;
+  static double stuffSlow(num stuff) => (1 - _stuffDiff(stuff) * stuffSlowK).clamp(0.85, 1.08);
+  static double stuffBlur(num stuff) => (1 + _stuffDiff(stuff) * stuffBlurK).clamp(0.6, 2.2);
+  double _blv = 0, _plv = 0;
   /// 能力差の効きの強さ：中間からの差に掛ける倍率（1 で能力の差そのまま。小さいほど緩やか）
-  static double levelGain = 1.0;
+  static double levelGain = 0.3; // 固定の物差しで打撃の表（弾道4・ミート＝パワー 60→.245 … 100→.355）に合わせた値（tool/balance/zz_table_test.dart、2026-12-11 第4段）
   /// 投手のほうが上のときの効きの強さ（エースでも被打率 .200 前後：1差で約 −.0033。打者が上のときは levelGain で 1差 約 +.005）
   static double levelGainP = 0.45;
   int _lvShift = 0;
@@ -87,8 +135,10 @@ class MatchSimulator {
   static double nearChase = 1.6;
   /// 落ちる球が低めに外れたとき、手が出る割合の上乗せ
   static double dropChase = 0.18;
-  static double zoneSwingBase = 0.73;
-  static double chaseBase = 0.11;
+  /// 追い込んでからの落ちる球の釣り球は、ワンバウンドも覚悟で低く投げる：ふつうの釣り球（ゾーンの端から 1.35〜1.85）よりさらに低くする量（2026-12-11）
+  static double dropDeep = 0.2;
+  static double zoneSwingBase = 0.78;
+  static double chaseBase = 0.26;
   static int pitchPowerRef = 74;
   /// 追い込まれてからのカット（ファウルで逃げる）の基本確率
   static double cutBase = 0.50;
@@ -103,7 +153,7 @@ class MatchSimulator {
   /// 2球目以降に走る判断（1球あたり、最初の球の何倍か）
   static double cpuStealPerPitch = 0.25;
   /// 成功の見込みで走るかを選ぶ度合い：見込みが Sel0 以下ではほぼ走らず、Sel0＋SelW で標準
-  static double cpuStealSel0 = 0.1, cpuStealSelW = 0.6;
+  static double cpuStealSel0 = 0.2, cpuStealSelW = 0.6; // 成功の見込みが低い場面では走らせない（2026-12-11 第5段：企図 約1.0/試合・成功 約70%）
   /// 芯を外した当たりがファウルになる確率
   static double foulBase = 0.40;
   /// 初球のストライクを見逃す分（スイング率から引く）
@@ -139,6 +189,8 @@ class MatchSimulator {
   /// 内野ゴロの送球エラーの起きやすさ（(1 − 送球/100) × これ）
   /// フェア・ファウルを打球の通り道で決める（false なら打ち出しの向き）
   static bool foulByPath = true;
+  /// 横へ走って捕ったとき（定位置から4m を超えた1m ごと）の、送球の角度のぶれの増え方
+  static double throwRangeErr = 0.06;
   static double throwErrorBase = 0.07; // NPB の失策（GGクラス年3〜8、平均10〜15）に合わせた値
   /// 外野フライの落球の起きやすさ（(1 − 捕球/100) × これ）
   static double dropErrorBase = 0.02;
@@ -439,6 +491,7 @@ class MatchSimulator {
     final dirt = wz < 0.22;
     var away = false;
     if (dirt) {
+      _inc('dirtPitch');
       away = _rand.nextDouble() > (0.80 + (fc - 50) * 0.004).clamp(0.6, 0.97);
     } else if (wx > 0.75 || wz > 1.9) {
       away = _rand.nextDouble() < (0.10 * (1 - fc / 100)).clamp(0.0, 0.1);
@@ -481,8 +534,9 @@ class MatchSimulator {
   }
 
   /// 仕様書 6.1 の送球の角度の誤差：距離 d の送球が、受ける野手の届く範囲（左右 1.5m・上 1.2m・下 0.9m＝すくい上げ）を外れたら悪送球
-  bool _specThrowError(Player thrower, double d) {
-    final s = Spec.throwAngleSigma(thrower.throwAccuracy) * pi / 180;
+  /// styleMul：投げ方（ThrowStyle.errorRate）と体勢の崩れによる、角度のぶれの倍率
+  bool _specThrowError(Player thrower, double d, {double styleMul = 1}) {
+    final s = Spec.throwAngleSigma(thrower.throwAccuracy) * styleMul * pi / 180;
     final h = d * tan(_gauss() * s), v = d * tan(_gauss() * s);
     return h.abs() > 1.5 || v > 1.2 || v < -0.9;
   }
@@ -650,8 +704,8 @@ class MatchSimulator {
       s.battersFaced[pitcher.id] = (s.battersFaced[pitcher.id] ?? 0) + 1;
       s.insideAware[vsKey] = (s.insideAware[vsKey] ?? 0.0) * 0.6;
       final Set<String> seenBeforePa = Set.of(s.seenPitches[vsKey] ?? const <String>{});
-      final double batSide = batter.bats == 'L' ? -1.0 : 1.0; // 打者の内角の向き（ゾーン座標の x）
       final String effHand = batter.bats == 'S' ? (pitcher.throws == 'L' ? 'R' : 'L') : batter.bats; // 両打ちは投手と逆の打席
+      final double batSide = effHand == 'L' ? -1.0 : 1.0; // 打者の内角の向き（ゾーン座標の x）
       String? lastPitchName;
 
       // CPU（作戦の指示がない打席）も、足の速い一塁走者はときどき盗塁を仕掛ける
@@ -863,6 +917,10 @@ class MatchSimulator {
             } else {
               state.runner3B = null;
               state.addScore(1);
+              if (state.inning >= 9 && !state.isTop && state.homeScore > state.awayScore) {
+                state.outs = 3;
+                atBatOver = true;
+              }
             }
           }
         } else {
@@ -881,6 +939,7 @@ class MatchSimulator {
         int runs = 0;
         if (state.runner1B != null && state.runner2B != null && state.runner3B != null) {
           state.addScore(1); runs = 1;
+          state.runner3B = state.runner2B; state.runner2B = state.runner1B;
         } else if (state.runner1B != null && state.runner2B != null) {
           state.runner3B = state.runner2B; state.runner2B = state.runner1B;
         } else if (state.runner1B != null) {
@@ -1104,7 +1163,7 @@ class MatchSimulator {
         int pSharpness = 50;
         int pHeavy = 55; // 球の重さ（球種ごと）
 
-        int bMeet = (batter.contact + bForm).clamp(1, 100);
+        int bMeet = (batter.contactVs(pitcher) + bForm).clamp(1, 100);
         int bPower = (batter.power + bForm).clamp(1, 100);
         int bTrajectory = batter.trajectory;
         int bEye = (batter.eye + bForm).clamp(1, 100);
@@ -1123,19 +1182,23 @@ class MatchSimulator {
         if (levelCenter) {
           final bl = (bMeet + bPower + bEye) / 3;
           final pl = (Velo.norm(pitcher.velocity + pForm ~/ 3, slot: pitcher.armSlot) + pitcher.pitchPower + pForm + pitcher.control + pForm) / 3;
-          lvC = (60 + ((bl + pl) / 2 - 60) * 0.5).clamp(55.0, 67.5);
+          lvC = levelAnchor;
+          _blv = bl;
+          _plv = pl;
         } else {
           bMeet = soften(bMeet); bPower = soften(bPower); bEye = soften(bEye);
         }
         // 計算に使う能力：中間を 60 に合わせ、中間からの差に levelGain を掛ける（能力差の効きの強さ）。チャンス・ピンチはその後に上乗せ
         double plv = 0, blv = 0; // 投手・打者の水準（差の向きで効きの強さを変える）
-        if (levelCenter) { blv = (bMeet + bPower + bEye) / 3; plv = 2 * lvC - blv; }
+        if (levelCenter) { blv = _blv; plv = _plv; } // 投手と打者の実際の水準（どちらが上かで効きの強さを変える）
         final double gain = !levelCenter ? 1.0 : (plv > blv ? levelGainP : levelGain);
-        int bE(num x) => (60 + (x - lvC) * (x >= lvC ? levelGain : gain) + bClutchBonus).round().clamp(1, 100);
+        int bE(num x) => (60 + (x - lvC + batAnchorShift) * (x >= lvC - batAnchorShift ? levelGain : gain) + bClutchBonus).round().clamp(1, 100);
         int pE(num x) => (60 + (x - lvC) * gain + pClutchBonus).round().clamp(1, 100);
-        bMeet = bE(bMeet); bPower = bE(bPower); bEye = bE(bEye);
-        _lvShift = pitcher.control - pE(pitcher.control);
-        pControl = pE(pControl);
+        bMeet = levelCenter ? (meetBase + (bMeet - 72) * (bMeet < 72 ? levelGainMeetLow : levelGainMeet) + bClutchBonus).round().clamp(1, 100) : bE(bMeet); bPower = levelCenter ? (60 + (bPower - lvC) * (bPower < lvC ? levelGainPowLow : levelGainPow) + bClutchBonus).round().clamp(1, 115) : bE(bPower); 
+        final int eyeRaw = (bEye + bClutchBonus).clamp(1, 100); // ボール球を見送る力は、能力の数字そのもので決まる（chaseOf）
+        bEye = bE(levelCenter ? (60 + (bEye - 60) * eyeHitK).round() - eyeShift : bEye);
+        // 制球は物差しで写さず、そのままの値で投げる（ずれの大きさが制球の数字そのもので決まる。2026-12-10）
+        _lvShift = 0;
         // 打撃采配の代償・効果（ミート/パワー）
         if (batT == BatTactic.pullRight) { bMeet = (bMeet - 5).clamp(1, 100); } // 右方向を狙う分、打撃が窮屈になる
         if (batT == BatTactic.powerSwing) { bPower = (bPower + 5).clamp(1, 100); bMeet = (bMeet - 12).clamp(1, 100); } // 一発狙い
@@ -1167,11 +1230,11 @@ class MatchSimulator {
            final Pitch selectedPitch = call.pitch;
            currentSpeed = (selectedPitch.speed + pForm ~/ 3).toDouble().clamp(70.0, 180.0); // 未知の球種でも物理が破綻しないよう範囲内に収める
            pName = selectedPitch.name;
-           pSharpness = pE(selectedPitch.sharpness + pForm);
+           pSharpness = SwingModel.pure && SwingModel.rawSharp ? (selectedPitch.sharpness + pForm).clamp(1, 100) : pE(selectedPitch.sharpness + pForm); // 物理だけにしたときは、球のキレをそのまま（球そのものも元の値で飛ぶ）
            pBreakAmt = selectedPitch.breakLevel.clamp(0, 100);
            // 変化の向きと大きさ（変化球ベクトル図と同じ向き: 角度0=右、90=下）
            final int pAngle = selectedPitch.name == 'ナックル' ? _rand.nextInt(360) : selectedPitch.angle; // ナックルは毎球向きが変わる
-           pHeavy = pE(selectedPitch.heaviness);
+           pHeavy = SwingModel.pure && SwingModel.rawSharp ? selectedPitch.heaviness : pE(selectedPitch.heaviness);
            bdx = selectedPitch.breakLevel / 100.0 * cos(pAngle * pi / 180);
            bdy = selectedPitch.breakLevel / 100.0 * sin(pAngle * pi / 180);
 
@@ -1202,12 +1265,12 @@ class MatchSimulator {
         double targetX = batSide * call.x, targetZ = call.z;
         if (cp != null && cp.hasTarget && (call.zone || cp.ballTarget)) { // 狙い所の指定（ストライクのマスは、ストライクを取りにいく球で。ボールのマスは毎球）
           // 「[コース]に[球種]を投げろ」：5×5のマスの中心を狙う（打者から見て内/外、高め/低め。外側の一回りはボール球）
-          final double side = batter.bats == 'L' ? -1.0 : 1.0;
+          final double side = effHand == 'L' ? -1.0 : 1.0;
           targetX = side * (2 - cp.targetCol!) * 0.67 + (_rand.nextDouble() - 0.5) * 0.3;
           targetZ = (2 - cp.targetRow!) * 0.67 + (_rand.nextDouble() - 0.5) * 0.3;
         }
         if (pitchOut) { // 外せ：打者の届かない外角へ大きく外す
-          targetX = (batter.bats == 'L' ? -1.0 : 1.0) * -1.8;
+          targetX = (effHand == 'L' ? -1.0 : 1.0) * -1.8;
           targetZ = 0.3;
         }
         // 失投：制球が悪いほど、狙いより真ん中へ甘く入る（変化球は曲がりきらない）
@@ -1234,9 +1297,10 @@ class MatchSimulator {
           pk = PitcherPhysics.of(pitcher).kind(thrown, quick: quickMotion, env: s.env);
           var spinScale = (1.0 - fatigue * 0.5) * (1.0 + _gauss() * 0.03);
           if (hanging && !PitchCatalog.isFastLike(thrown)) spinScale *= 0.6; // 抜けた変化球は曲がりきらない
-          // 仕様書 6.2：直球のバックスピンは球威から（1900＋8×球威 rpm）
-          if (Spec.pit && PitchCatalog.isFastLike(thrown) && pk.spin.rpm > 100) spinScale *= Spec.fastballRpm(pE(pitcher.pitchPower)) / pk.spin.rpm;
-          shot = pk.throwAt(targetX, targetZ, speedKmh: currentSpeed, spinScale: spinScale, sigma: controlSigma, sigmaRad: Spec.pit ? Spec.controlSigma(pControl) * wetCtrl * pi / 180 : null, gauss: _gauss);
+          // 球威：直球系の回転の強さ（球威60 の回転を基準に 1900＋8×球威 rpm の比。握りで決まる回転数に掛ける）。投手は自分の球威を織り込んで狙う
+          final double stuffSpin = Spec.pit && PitchCatalog.isFastLike(thrown) ? Spec.fastballRpm(pE(pitcher.pitchPower)) / Spec.fastballRpm(60) : 1.0;
+          spinScale *= stuffSpin;
+          shot = pk.throwAt(targetX, targetZ, speedKmh: currentSpeed, spinScale: spinScale, aimSpin: stuffSpin, sigma: controlSigma, sigmaRad: Spec.pit ? Spec.controlSigma(pControl) * wetCtrl * pi / 180 : null, gauss: _gauss);
           actualX = shot.x;
           actualZ = shot.z;
           if (thrown.name == 'ナックル') { // 無回転の揺れは毎球ちがう
@@ -1260,19 +1324,19 @@ class MatchSimulator {
         curName = pName;
         curKmhPa = currentSpeed;
         String courseX = "真ん中";
-        if (batter.bats == 'L') {
-            if (actualX < -0.33) courseX = "インコース";
-            else if (actualX > 0.33) courseX = "アウトコース";
+        if (effHand == 'L') {
+            if (actualX < -0.33) { courseX = "インコース"; }
+            else if (actualX > 0.33) { courseX = "アウトコース"; }
         } else {
-            if (actualX > 0.33) courseX = "インコース";
-            else if (actualX < -0.33) courseX = "アウトコース";
+            if (actualX > 0.33) { courseX = "インコース"; }
+            else if (actualX < -0.33) { courseX = "アウトコース"; }
         }
 
         String courseY = "真ん中";
-        if (zz < -0.33) courseY = "低め";
-        else if (zz > 0.33) courseY = "高め";
+        if (zz < -0.33) { courseY = "低め"; }
+        else if (zz > 0.33) { courseY = "高め"; }
 
-        String courseStr = (courseX == "真ん中" && courseY == "真ん中") ? "ど真ん中" : "${courseX}${courseY}";
+        String courseStr = (courseX == "真ん中" && courseY == "真ん中") ? "ど真ん中" : "$courseX$courseY";
         bool isBorder = (actualX.abs() > 0.8 && actualX.abs() < 1.1) || (zz.abs() > 0.8 && zz.abs() < 1.1);
         String courseExtra = isBorder ? '（コースいっぱい）' : '';
 
@@ -1315,13 +1379,63 @@ class MatchSimulator {
         } else if (inX > 0.3) {
           bMeet = (bMeet + (6 * aware).round()).clamp(1, 100); // 内角を待っていれば打てる。外を待っていると詰まる
         }
-        if (facedBefore > 0) {
-          // 前の打席で見た球種は目が慣れて打ちやすく、見ていない球種は打ちにくい
+        if (facedBefore > 0 && !SwingModel.pure) {
+          // 前の打席で見た球種は目が慣れて打ちやすく、見ていない球種は打ちにくい（物理だけのときは A の慣れ：SwingModel.famOf）
           bMeet = (bMeet + (seenBeforePa.contains(pName) ? min<int>(6, facedBefore * 2) : -6)).clamp(1, 100);
         }
         final bool fastPitch = pBreakAmt <= 20;
         s.insideAware[vsKey] = (aware + (inX > 0.35 ? (fastPitch ? 0.30 : 0.15) + (inX > 1.0 ? 0.15 : 0.0) : (inX < -0.35 ? -0.12 : 0.0))).clamp(-1.0, 1.0);
         s.seenPitches.putIfAbsent(vsKey, () => <String>{}).add(pName);
+        // 1試合でこの投手からこの球種を見た数（A：同じ球種を続けると、選球眼に応じて打者が慣れる。この球を含まない）
+        final int seenGame = s.seenCount[vsKey]?[pName] ?? 0;
+        s.seenCount.putIfAbsent(vsKey, () => <String, int>{})[pName] = seenGame + 1;
+        // 打者の読みと、球の見え方（振るかどうかの判断にも使うので、ここで決める）
+        double aptPre = 0;
+        IncomingPitch? ipPre;
+        SwingRead? readPre;
+        bool? misPre;
+        if (usePhysics && batPhysics && pk != null && shot != null && !pitchOut) {
+          final Pitch thrown = pitcher.pitches.isNotEmpty ? call.pitch : Player.fielderStraight(pitcher.velocity);
+          final Pitch? guess = batterResponse ? _guessPitch(pitcher, batT, state.balls, state.strikes) : null;
+          // 基準合わせ：打者が受ける球は、ずらした水準の速さ（rv 倍）と曲がり幅（rb 倍）にする
+          //  速さの倍率は、その投手の直球で決めて全球種に同じだけ掛ける（遅い球を1球ずつ換算すると 130km より遅くならない）
+          final double fastKmh = _swingRead(pitcher, batT, state.balls, state.strikes).vFast;
+          final double rv = (SwingModel.pure || (!levelCenter && pClutchBonus == 0) || fastKmh <= 0) ? 1.0 : Velo.fromNorm(pE(Velo.norm(fastKmh.round()))) / fastKmh;
+          final double slotB = SwingModel.pure ? 0.0 : Velo.slotBonus(pitcher.armSlot).toDouble(); // 物理だけ：腕の角度の見えにくさは、リリースの位置（物理）に任せる
+          final double pitchKmh = (currentSpeed + slotB) * rv;
+          final double fastSeen = (fastKmh + slotB) * rv;
+          final double rb = (SwingModel.pure || (!levelCenter && pClutchBonus == 0) || pBreakAmt <= 0) ? 1.0 : pE(pBreakAmt) / pBreakAmt;
+          // 得意・苦手（コース9マス×球種×球速帯）：ミート・パワーが最大で数％変わる。同じマスを続けられると、苦手でも目が付いてくる
+          aptPre = BattingSplits.aptitude(batter, zx, zz, effHand, pName, currentSpeed);
+          if (aptPre < 0 && prevPaCell == BattingSplits.cell(zx, zz, effHand)) aptPre *= 0.45;
+          // 直球の浮き・沈み（球威・キレ・重さ）：打者が見込むのは「ふつうの直球」（球威・キレ・重さ 60）の軌道。
+          //  それより浮けば下を振り（ポップ・空振り）、沈めば上を叩く（ゴロ）。この投手の直球を見るほど慣れて差が縮む
+          var aRide = V3.zero;
+          final fbP = pitcher.pitches.where((x) => x.name == 'ストレート').firstOrNull;
+          if (Spec.pit && fbP != null) {
+            final std = GripSpin.fastballMove(pitcher.spinAxis, pitcher.velocity, 60, 60);
+            final act = GripSpin.fastballMove(pitcher.spinAxis, pitcher.velocity, fbP.sharpness, fbP.heaviness);
+            final st = Spec.fastballRpm(pE(pitcher.pitchPower)) / Spec.fastballRpm(60);
+            final side = pitcher.throws == 'L' ? 1.0 : -1.0;
+            final tf = PitcherPhysics.of(pitcher).kind(fbP, env: s.env).tRef;
+            final seenFb = SwingModel.pure ? (s.seenCount[vsKey]?[fbP.name] ?? 0) : (seenInPa[fbP.name] ?? 0) + (seenBeforePa.contains(fbP.name) ? facedBefore : 0);
+            final keep = 1 - (seenFb * rideAdapt).clamp(0.0, rideAdaptMax);
+            aRide = V3((act.$1 * st - std.$1) / 100 * side, 0, (act.$2 * st - std.$2) / 100) * (2 / (tf * tf) * keep);
+          }
+          readPre = _swingRead(pitcher, batT, state.balls, state.strikes);
+          ipPre = IncomingPitch(
+              // 速さの打ちにくさは、その球の速さで決める（遅い球にも、速い直球の残像が Velo.fastMix だけ残る）
+              perceivedKmh: pitchKmh + max(0.0, fastSeen - pitchKmh) * Velo.fastMix,
+              seenInPa: SwingModel.pure ? seenGame : (seenInPa[pName] ?? 0), typeFast: PitchCatalog.typeFast(pName, thrown.speed, fastKmh.round()), odd: PitchCatalog.odd(pName), heavy: pHeavy, mixKmh: _mixKmh(pitcher) * rv, disguise: PitchCatalog.disguise(pName),
+              stuff: pE(pitcher.pitchPower + pForm),
+              guessKmh: guess == null ? 0 : (guess.speed + pForm ~/ 3) * rv,
+              guessALate: guess == null ? V3.zero : PitcherPhysics.of(pitcher).kind(guess, quick: state.runner1B != null || state.runner2B != null || state.runner3B != null, env: s.env).aLate * rb,
+              guessSame: guess != null && guess.name == thrown.name, prevKmh: prevKmhPa * rv,
+              speedKmh: currentSpeed * rv, time: shot.time / rv, vel: pk.vCross * (shot.speed / pk.vRef * rv), omega: pk.spin.omega * (shot.spinScale * exp(-shot.time / BallSpec.spinDecayTau)),
+              aLate: pk.aLate * (shot.spinScale * rb), zoneX: actualX, zoneZ: actualZ, fastLike: PitchCatalog.isFastLike(thrown), sharp: pSharpness,
+              brk: (pBreakAmt <= 0 ? 0 : (SwingModel.pure ? pBreakAmt : pE(pBreakAmt))) / 100.0, hanging: hanging, aRide: aRide);
+          if (SwingModel.pure) misPre = _rand.nextDouble() < SwingModel.misreadProb(BatterSkill(meet: bMeet, power: bPower, eye: bEye, trajectory: bTrajectory, pull: (pullTendency(batter) / 12).clamp(0.0, 1.0), lefty: effHand == 'L', bat: batter.bat), readPre, ipPre, state.strikes == 2);
+        }
         s.shownPitches.putIfAbsent(pitcher.id, () => <String>{}).add(pName);
         lastPitchName = pName;
         
@@ -1335,20 +1449,41 @@ class MatchSimulator {
         final double dx = zx.abs() * 0.871, dz = zz.abs() * 0.94, hardDist = max(dx, dz); // 打ちにくさの計算に使う端からの距離
 
         // スイング判断：選球眼(eye)が高いほどボール球に手を出さず、ゾーン内を振る
+        //  物理だけのとき：実際の通過点ではなく、打者が予測した通過点で決める（見込めていない終盤の曲がり・直球の浮きの分だけずれ、
+        //  見られる時間が短いほど・選球眼が低いほどぶれる）。ボールになる変化球に手が出る・ストライクになる変化球を見送るのは、ここから出る
+        bool isStrikeP = isStrike;
+        double zoneDistP = zoneDist, zzP = zz;
+        var aimErr = V3.zero; // 予測のぶれ（m）：打者はそこへバットを出す
+        if (SwingModel.pure && SwingModel.percDecide && ipPre != null) {
+          final bsP = BatterSkill(meet: bMeet, power: bPower, eye: bEye, trajectory: bTrajectory, pull: 0, lefty: effHand == 'L', bat: batter.bat);
+          final h = SwingModel.hidden(bsP, readPre!, ipPre, misPre ?? false);
+          final sig = SwingModel.percSig * pow(SwingModel.viewMul(ipPre, bsP).$1, SwingModel.percPow) * (1 - (bEye - 60) * 0.008).clamp(0.5, 1.5) * stuffBlur(pitcher.pitchPower + pForm + pClutchBonus);
+          final nx = _gauss() * sig, nz = _gauss() * sig;
+          final see = seeOf(eyeRaw); // ストライクかボールかの見え方の正確さ（バットを出す位置のずれ aimErr には効かせない）
+          final zxP = zx + (h.x / Spec.zoneHalfWidth + nx) * see;
+          zzP = zz + (nz - h.z / Spec.zoneHalf(hb)) * see;
+          // x：バットの長さ方向（＋＝先）。予測が内寄りなら、実際の球は先寄りに当たる。z：予測が低ければバットは低く出て、中心より下を叩く（＋）
+          aimErr = V3(nx * Spec.zoneHalfWidth * (effHand == 'L' ? -1 : 1), 0, -nz * Spec.zoneHalf(hb)) * SwingModel.aimSpread(bMeet);
+          isStrikeP = zxP.abs() <= 1 && zzP.abs() <= 1;
+          zoneDistP = max(zxP.abs(), zzP.abs());
+        }
         double eyeAdj = (bEye - 60) / 100.0;
         double baseSwingProb;
-        if (isStrike) {
-          baseSwingProb = zoneSwingBase + eyeAdj * 0.15 - edgeTake * ((zoneDist - 0.8) / 0.2).clamp(0.0, 1.0);
+        if (isStrikeP) {
+          baseSwingProb = zoneSwingBase + eyeAdj * 0.15 - edgeTake * ((zoneDistP - 0.8) / 0.2).clamp(0.0, 1.0);
           if (state.strikes == 0) baseSwingProb -= state.balls == 0 ? firstPitchTake : 0.20; // 初球は見ていくことが多い
           if (state.strikes == 2) baseSwingProb += 0.22;
           if (state.balls == 3 && state.strikes < 2) baseSwingProb -= 0.30;
+          if (state.strikes < 2) baseSwingProb -= waitOf(eyeRaw) * ((zoneDistP - 0.3) / 0.4).clamp(0.0, 1.0);
         } else {
-          baseSwingProb = chaseBase * (zoneDist < 1.15 ? nearChase : (zoneDist < 1.4 ? 1.3 : (zoneDist < 1.9 ? 0.85 : 0.45)));
-          baseSwingProb -= eyeAdj * 0.25;
+          baseSwingProb = chaseBase * (zoneDistP < 1.15 ? nearChase : (zoneDistP < 1.4 ? 1.3 : (zoneDistP < 1.9 ? 0.85 : 0.45)));
           if (state.strikes == 2) baseSwingProb += 0.15;
+          baseSwingProb *= chaseOf(eyeRaw);
           if (state.balls == 3 && state.strikes < 2) baseSwingProb -= 0.22;
-          if (pBreakAmt > 40) baseSwingProb += 0.08;
-          if (zz < -1 && pitcher.pitches.isNotEmpty && _isDrop(call.pitch)) baseSwingProb += dropChase - eyeAdj * 0.15; // 直球に見えて沈む球は、低めのボール球でも手が出る
+          if (!SwingModel.pure) {
+            if (pBreakAmt > 40) baseSwingProb += 0.08;
+            if (zz < -1 && pitcher.pitches.isNotEmpty && _isDrop(call.pitch)) baseSwingProb += dropChase - eyeAdj * 0.15;
+          } // 直球に見えて沈む球は、低めのボール球でも手が出る
         }
         // ---- 采配による狙い・スイング補正 ----
         double launchBias = 0.0; // 打球角度の補正（°）
@@ -1479,6 +1614,7 @@ class MatchSimulator {
                 if (state.runner1B != null && state.runner2B != null && state.runner3B != null) {
                   s.forcedRuns[state.runner3B!] = (s.forcedRuns[state.runner3B!] ?? 0) + 1; // 押し出しで還った走者（得点の記録用）
                   state.addScore(1); runs = 1;
+                  state.runner3B = state.runner2B; state.runner2B = state.runner1B;
                 } else if (state.runner1B != null && state.runner2B != null) {
                   state.runner3B = state.runner2B; state.runner2B = state.runner1B;
                 } else if (state.runner1B != null) {
@@ -1555,37 +1691,17 @@ class MatchSimulator {
         // ---- 打撃の物理（第3章）：打者の読み → タイミング・芯ずれ → インパクトの6変数 → 衝突 ----
         SwingOutcome? sw;
         if (usePhysics && batPhysics && pk != null && shot != null && !pitchOut) {
-          final Pitch thrown = pitcher.pitches.isNotEmpty ? call.pitch : Player.fielderStraight(pitcher.velocity);
-          final Pitch? guess = batterResponse ? _guessPitch(pitcher, batT, state.balls, state.strikes) : null;
-          // 基準合わせ：打者が受ける球は、ずらした水準の速さ（rv 倍）と曲がり幅（rb 倍）にする
-          //  速さの倍率は、その投手の直球で決めて全球種に同じだけ掛ける（遅い球を1球ずつ換算すると 130km より遅くならない）
-          final double fastKmh = _swingRead(pitcher, batT, state.balls, state.strikes).vFast;
-          final double rv = (!levelCenter && pClutchBonus == 0) ? 1.0 : Velo.fromNorm(pE(Velo.norm(fastKmh.round()))) / fastKmh;
-          final double pitchKmh = (currentSpeed + Velo.slotBonus(pitcher.armSlot)) * rv;
-          final double fastSeen = (fastKmh + Velo.slotBonus(pitcher.armSlot)) * rv;
-          final double rb = ((!levelCenter && pClutchBonus == 0) || pBreakAmt <= 0) ? 1.0 : pE(pBreakAmt) / pBreakAmt;
-          // 得意・苦手（コース9マス×球種×球速帯）：ミート・パワーが最大で数％変わる。同じマスを続けられると、苦手でも目が付いてくる
-          var apt = BattingSplits.aptitude(batter, zx, zz, effHand, pName, currentSpeed);
-          if (apt < 0 && prevPaCell == BattingSplits.cell(zx, zz, effHand)) apt *= 0.45;
           sw = SwingModel.swing(
-            BatterSkill(meet: (bMeet * (1 + apt * BattingSplits.aptMeet)).round().clamp(1, 100), power: (bPower * (1 + apt * BattingSplits.aptPower)).round().clamp(1, 100), eye: bEye, trajectory: bTrajectory, trajectoryCont: (1.0 + (batter.trajectoryVal - 13) / 25.0).clamp(0.6, 4.5), pull: (pullTendency(batter) / 12).clamp(0.0, 1.0), lefty: effHand == 'L', bat: batter.bat),
-            _swingRead(pitcher, batT, state.balls, state.strikes),
-            IncomingPitch(
-              // 速さの打ちにくさは、その球の速さで決める（遅い球にも、速い直球の残像が Velo.fastMix だけ残る）
-              perceivedKmh: pitchKmh + max(0.0, fastSeen - pitchKmh) * Velo.fastMix,
-              seenInPa: seenInPa[pName] ?? 0, typeFast: PitchCatalog.typeFast(pName, thrown.speed, fastKmh.round()), odd: PitchCatalog.odd(pName), heavy: pHeavy, mixKmh: _mixKmh(pitcher) * rv, disguise: PitchCatalog.disguise(pName),
-              stuff: pE(pitcher.pitchPower + pForm),
-              guessKmh: guess == null ? 0 : (guess.speed + pForm ~/ 3) * rv,
-              guessALate: guess == null ? V3.zero : PitcherPhysics.of(pitcher).kind(guess, quick: state.runner1B != null || state.runner2B != null || state.runner3B != null, env: s.env).aLate * rb,
-              guessSame: guess != null && guess.name == thrown.name, prevKmh: prevKmhPa * rv,
-              speedKmh: currentSpeed * rv, time: shot.time / rv, vel: pk.vCross * (shot.speed / pk.vRef * rv), omega: pk.spin.omega * (shot.spinScale * exp(-shot.time / BallSpec.spinDecayTau)),
-              aLate: pk.aLate * (shot.spinScale * rb), zoneX: actualX, zoneZ: actualZ, fastLike: PitchCatalog.isFastLike(thrown), sharp: pSharpness,
-              brk: (pBreakAmt <= 0 ? 0 : pE(pBreakAmt)) / 100.0, hanging: hanging),
+            BatterSkill(meet: (bMeet * (1 + aptPre * BattingSplits.aptMeet)).round().clamp(1, 100), power: (bPower * (1 + aptPre * BattingSplits.aptPower)).round().clamp(1, 100), eye: bEye, trajectory: bTrajectory, trajectoryCont: (1.0 + (batter.trajectoryVal - 13) / 25.0).clamp(0.6, 4.5), pull: (pullTendency(batter) / 12).clamp(0.0, 1.0), lefty: effHand == 'L', bat: batter.bat),
+            readPre!,
+            ipPre!,
             rnd: _rand,
-            corScale: Spec.pit ? Spec.heavyCor(pHeavy) : 1.0, // 仕様書 6.2：重さ
+            misread0: misPre,
+            aimErr: aimErr,
+            corScale: Spec.pit && !SwingModel.pure ? Spec.heavyCor(pHeavy) : 1.0, // 仕様書 6.2：重さ
             launchBias: launchBias,
             betaBias: batT == BatTactic.pullRight ? 12.0 : (batT == BatTactic.oppositeField ? (effHand == 'L' ? -10.0 : 10.0) : (batT == BatTactic.pullHit ? (effHand == 'L' ? 6.0 : -6.0) : 0.0)),
-            speedMul: batT == BatTactic.powerSwing ? 1.03 : (batT == BatTactic.contactSwing ? 0.96 : 1.0),
+            speedMul: batT == BatTactic.powerSwing ? 1.03 : (batT == BatTactic.contactSwing ? 0.96 : 1.0) * stuffSlow(pitcher.pitchPower + pForm + pClutchBonus),
             twoStrikes: state.strikes == 2,
             edge: hanging ? -0.35 : (hardDist < 0.35 ? -0.25 * (1.0 - hardDist / 0.35) : (hardDist <= 0.65 ? 0.0 : ((hardDist - 0.65) * 1.15).clamp(0.0, 0.85) + max(max(0.0, dx - 1.0).clamp(0.0, 0.8) * edgeOutK, max(0.0, dz - 0.9).clamp(0.0, 0.8) * edgeOutZ))), // ボール球は届きにくく、空振りが増える： 真ん中は打たれやすくコーナーは打たれにくい
             reach: ((dz - 0.9) / 0.7).clamp(0.0, 1.0),
@@ -1710,8 +1826,8 @@ class MatchSimulator {
               atBatOver = true;
               pitchLog += ' [$runnerState]';
               playByPlay.add(pitchLog);
-              pitchByPitch.add(pitchLog); ev.desc = pitchLog; _ctxAfter(s, ev);
               state.addOut();
+              pitchByPitch.add(pitchLog); ev.desc = pitchLog; _ctxAfter(s, ev);
               continue;
            }
            if (state.strikes < 2) state.strikes++;
@@ -1777,15 +1893,23 @@ class MatchSimulator {
         String playDesc = "";
 
         String contactType = "ゴロ";
-        if (launchAngle < 10) contactType = "ゴロ";
-        else if (launchAngle < 25) contactType = "ライナー";
-        else if (launchAngle < 45) contactType = "フライ";
-        else contactType = "ポップフライ";
+        if (launchAngle < 10) {
+          contactType = "ゴロ";
+        } else if (launchAngle < 25) {
+          contactType = "ライナー";
+        } else if (launchAngle < 45) {
+          contactType = "フライ";
+        } else {
+          contactType = "ポップフライ";
+        }
         _inc('bip_$contactType');
         
         String dir = "センター";
-        if (horizontalAngle < -15) dir = "レフト";
-        else if (horizontalAngle > 15) dir = "ライト";
+        if (horizontalAngle < -15) {
+          dir = "レフト";
+        } else if (horizontalAngle > 15) {
+          dir = "ライト";
+        }
 
         String hitDetail = '打撃（$dir ${launchAngle.toInt()}° $contactType）';
         {
@@ -1922,7 +2046,14 @@ class MatchSimulator {
            // ゴロを内野手が捕球 → フォースアウト・併殺・一塁送球・内野安打
            FielderState fs = fielders.firstWhere((f) => f.role == catchResult.fielderRole);
            double handling = _rand.nextDouble() * 0.15 + min(fs.penaltyTimer, 1.2); // 体勢を整える分（握り替えと送球は投げ方で決まる）
-           bool throwError = Spec.thr ? _specThrowError(fs.player, _hypot(catchResult.catchPosition.x - 19.4, catchResult.catchPosition.y - 19.4)) : _rand.nextDouble() < (1.0 - fs.player.throwAccuracy / 100.0) * throwErrorBase;
+           final cpx = catchResult.catchPosition.x, cpy = catchResult.catchPosition.y;
+           final d1 = _hypot(cpx - 19.4, cpy - 19.4);
+           // 投げ方（素手・ノーステップ・逆シングルからのジャンピングスロー）と、横へ走って捕った体勢の崩れで、送球がそれやすくなる
+           final sp0 = startPos[catchResult.fielderRole]!;
+           final ranged = _hypot(cpx - sp0[0], cpy - sp0[1]);
+           final thrStyle = ThrowStyle.best(fs.player, d1, ballSlow: vExit < 22, deepHole: cpy > 40 && cpx.abs() > 6).style;
+           final styleMul = sqrt(thrStyle.errorRate) * (1 + max(0.0, ranged - 4) * throwRangeErr);
+           bool throwError = Spec.thr ? _specThrowError(fs.player, d1, styleMul: styleMul) : _rand.nextDouble() < (1.0 - fs.player.throwAccuracy / 100.0) * throwErrorBase;
            if (catchResult.fumble) handling += Spec.refieldTime; // こぼして拾い直す
            if (throwError) {
               po = errorAdvance();
@@ -1939,6 +2070,14 @@ class MatchSimulator {
               po = resolver.groundBall(role: catchResult.fielderRole, fx: catchResult.catchPosition.x, fy: catchResult.catchPosition.y,
                   tBall: catchResult.catchTime + handling, batter: batter, runners: runnersP, outsBefore: outsBeforePlay);
               playDesc = po.desc;
+              if (catchResult.fumble && po.hit && po.outs == 0) {
+                // こぼして拾い直す間にセーフ：安打ではなく失策（走者の進み方は実際の時間どおり）
+                po.hit = false;
+                po.hitBases = 0;
+                po.error = true;
+                ev.errorBy = catchResult.fielderRole;
+                playDesc = "${catchResult.fielderRole}がファンブル！エラー出塁";
+              }
            }
         } else {
            // 捕れなかった打球: 軌道上で野手が最初に追いつける点（回り込み）で処理する
@@ -2025,7 +2164,7 @@ class MatchSimulator {
 
         if (po != null) {
            ev.defense = resolver.lastPlan;
-           if (ai.lastCall == 'お見合い' && po.hit) playDesc = 'お見合い！ ' + playDesc;
+           if (ai.lastCall == 'お見合い' && po.hit) playDesc = 'お見合い！ $playDesc';
            isHit = po.hit;
            hitBases = po.hitBases;
            ev.runMoves = po.moves;
@@ -2055,7 +2194,11 @@ class MatchSimulator {
            if (state.runner1B != null) runs++;
            state.runner1B = null; state.runner2B = null; state.runner3B = null;
            state.addScore(runs);
-           if (state.isTop) awayHits++; else homeHits++;
+           if (state.isTop) {
+             awayHits++;
+           } else {
+             homeHits++;
+           }
            pitchLog += '$hitDetail 守備: $playDesc ($runs点追加)';
            batter.seasonStats.homeRuns++;
            batter.seasonStats.hits++;
@@ -2072,6 +2215,7 @@ class MatchSimulator {
            if (contactType == 'ゴロ' && po.hit && hitBases == 1 && !const {'LF', 'CF', 'RF'}.contains(ev.fielder)) _inc('infieldHit'); // 内野手が処理して一塁セーフ
            for (final m in po.moves) {
              if (hitBases == 1 && po.hit && m.from == 2) { _inc('r2OnSingle'); if (m.to == 4 && !m.out) _inc('r2ScoredOnSingle'); }
+             if (hitBases == 1 && po.hit && m.from == 2 && const {'LF', 'CF', 'RF'}.contains(ev.fielder)) { _inc('r2OnOfSingle'); if (m.to == 4 && !m.out) _inc('r2ScoredOnOfSingle'); if (m.to == 4 && m.out) _inc('r2OutHomeOnOfSingle'); }
              if (hitBases == 1 && po.hit && m.from == 1) { _inc('r1OnSingle'); if (m.to == 3 && !m.out) _inc('r1ToThirdOnSingle'); }
              if (hitBases == 2 && po.hit && m.from == 1) { _inc('r1OnDouble'); if (m.to == 4 && !m.out) _inc('r1ScoredOnDouble'); }
              if (m.out && m.from > 0 && (po.hit || po.sacFly || m.to == 4)) _inc('runnerThrownOut');
@@ -2081,7 +2225,11 @@ class MatchSimulator {
            if (po.runs > 0) state.addScore(po.runs);
            state.runner1B = po.bases[0]; state.runner2B = po.bases[1]; state.runner3B = po.bases[2];
            if (po.hit) {
-              if (state.isTop) awayHits++; else homeHits++;
+              if (state.isTop) {
+                awayHits++;
+              } else {
+                homeHits++;
+              }
               batter.seasonStats.hits++;
               pitcher.seasonStats.hitsAllowed++;
               if (po.hitBases == 2) batter.seasonStats.doubles++;

@@ -52,3 +52,11 @@ backup/
 
 # Widget Preview related
 .widget_preview/
+
+# 検証の出力
+/teams_*.json
+/tops.jsonl
+/probe.txt
+/rows.json
+/q.json
+/bat_dist.html

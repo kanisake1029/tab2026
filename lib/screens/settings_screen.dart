@@ -15,7 +15,7 @@ class SettingsScreen extends StatefulWidget {
   /// 画面の一部として中身だけ出す（はじめの手順）。変えたら onChanged
   final bool bare;
   final VoidCallback? onChanged;
-  const SettingsScreen({Key? key, required this.appState, this.embedded = false, this.bare = false, this.onChanged}) : super(key: key);
+  const SettingsScreen({super.key, required this.appState, this.embedded = false, this.bare = false, this.onChanged});
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();

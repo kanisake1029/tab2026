@@ -64,7 +64,7 @@ class ScorerBrief {
     final rows = all.where((r) => r.batter == b.registeredName).toList();
     final bip = rows.where((r) => r.result == 'インプレー' && r.landX != null && r.landY != null && (r.landX!.abs() + r.landY!.abs()) > 5).toList();
     if (rows.length < 25 || bip.length < 6) {
-      final c = (b.contactLeft + b.contactRight) / 2;
+      final c = b.contact;
       final type = b.power >= 70 ? '長打力があり、甘い球は一発に注意' : (c >= 70 ? '巧打者で、広角に打ち返してくる' : (b.eye >= 65 ? '選球眼が良く、ボール球には手を出さない' : '積極的に振ってくる'));
       return '📊 スコアラー：${b.registeredName}は対戦データが少ない（${rows.length}球）。$type';
     }

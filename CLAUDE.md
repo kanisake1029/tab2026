@@ -52,6 +52,9 @@
 - 古い一度きりのスクリプトは `archive/old_scripts/`（参照されていない）。新しいものは `tool/` に置く。
 - リリース用の APK は `releases/`（Git には上げない）。
 
+## 作業中の派生版（v1.0.4.test）
+- 打撃・成長のバランスを直している途中の版。ブランチ `v1.0.4.test` だけに置き、**`main` には入れない**（配布もしない）。続きと目標は `docs/batter_response_spec.md` §13〜14。
+
 ## 直近の主な変更（v1.0.4 / Antigravity による修正）
 詳細なコード差分は `git log cca8678..HEAD` を参照してください。
 

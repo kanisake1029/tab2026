@@ -99,7 +99,7 @@ class BuntBall {
   /// pitchZ：投球の高さ（ゾーンの座標。＋＝高め）、brk：変化の大きさ（0〜1。ホップ・落差）
   static BuntBall make(Player b, {required bool toFirst, required double pitchKmh, required m.Random rnd, double pitchZ = 0, double brk = 0.35}) {
     double g() => m.sqrt(-2 * m.log(1 - rnd.nextDouble())) * m.cos(2 * m.pi * rnd.nextDouble());
-    final skill = (b.contactLeft + b.contactRight) / 2;
+    final skill = b.contact;
     final dead = (1 - (skill - 50) * 0.004).clamp(0.6, 1.3); // うまいほど勢いを殺せる
     final speed = ((4.5 + pitchKmh / 3.6 * 0.06) * dead + g() * pullSpread).clamp(2.5, 18.0); // 強すぎる・弱すぎるバントもある
     // 上下の芯ずれ：高めはバットの下に当たって上がり（小フライ）、低めは叩きつける。変化が大きいほどずれが大きい
@@ -163,6 +163,10 @@ class BuntPlay {
         }
       }
     });
+    if (!bt.isFinite) {
+      best = defense.containsKey('投') ? '投' : defense.keys.first;
+      bt = 4.0;
+    }
     bt += 0.3; // かがんで拾う
     final f = defense[best]!;
     final dGo = posAt(bt - 0.3);

@@ -220,6 +220,7 @@ class GameSession {
   final Map<String, int> paVs = {};                  // 「投手ID|打者ID」→ これまでの対戦打席数
   final Map<String, double> insideAware = {};        // 「投手ID|打者ID」→ 打者の内角への意識（+1 内角を強く意識 〜 −1 外角に意識）
   final Map<String, Set<String>> seenPitches = {};   // 「投手ID|打者ID」→ 打者が見た球種
+  final Map<String, Map<String, int>> seenCount = {}; // 「投手ID|打者ID」→ 球種 → この試合で見た数（打者の慣れ）
   final Map<String, Set<String>> shownPitches = {};  // 投手ごとに、この試合で投げた球種
   final Map<String, int> forcedRuns = {};             // 押し出しで還った走者（登録名 → 回数。得点の記録用）
 

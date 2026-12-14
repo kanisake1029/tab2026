@@ -200,7 +200,7 @@ class ProspectRow extends StatelessWidget {
             p.reports == 0 ? const Text('？', style: TextStyle(color: _sub, fontWeight: FontWeight.w700)) : gradeRange(lo, hi),
           ]),
           const SizedBox(width: 10),
-          if (traits != null) traits!,
+          ?traits,
           if (traits == null) ...[
             SizedBox(width: 44, child: Column(children: [const Text('才能', style: TextStyle(fontSize: 9.5, color: _sub)), traitText(p, talent: true, size: 12)])),
             SizedBox(width: 44, child: Column(children: [const Text('向上心', style: TextStyle(fontSize: 9.5, color: _sub)), traitText(p, talent: false, size: 12)])),

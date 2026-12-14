@@ -88,7 +88,7 @@ class ItemNews {
   /// ニュース一覧の並び順を整える（新しい日付順 → 全球団時は同日内を自球団先頭＋球団のかたまり → 種別順 → 確定優先）
   static void sortFeed(List<(DateTime, ItemNews)> items, {required List<Team> leagueTeams, String? myTeamId, bool groupByTeam = true}) {
     final order = <String, int>{
-      if (myTeamId != null) myTeamId: 0,
+      ?myTeamId: 0,
       for (var i = 0; i < leagueTeams.length; i++)
         if (leagueTeams[i].id != myTeamId) leagueTeams[i].id: i + 1,
     };
@@ -394,12 +394,12 @@ class ItemNews {
         }
         if (mine) {
           return ik
-              ? ['今後に期待', 'ジャパニーズドリームをつかみ取ってくれ', '$nameの伸びしろに賭けたい', '育成からの下克上見たい', if (p != null) '${p.age}歳か、まだまだこれからやな', '支配下登録される日が楽しみ', '二軍からじっくり育ててほしい', if (compare != null) compare]
-              : ['$name当たり助っ人であってくれ', if (p != null && p.origin.isNotEmpty) '${p.origin}出身か、楽しみすぎる', (p?.isPitcher ?? false) ? '$nameローテに入ってくれ' : '$name開幕4番いけるやろ', '助っ人ガチャ、今年こそ当たれ', '日本の野球に早く慣れてくれ', '前所属での数字も悪くないし期待できる', 'キャンプでの仕上がりが楽しみ', if (compare != null) compare];
+              ? ['今後に期待', 'ジャパニーズドリームをつかみ取ってくれ', '$nameの伸びしろに賭けたい', '育成からの下克上見たい', if (p != null) '${p.age}歳か、まだまだこれからやな', '支配下登録される日が楽しみ', '二軍からじっくり育ててほしい', ?compare]
+              : ['$name当たり助っ人であってくれ', if (p != null && p.origin.isNotEmpty) '${p.origin}出身か、楽しみすぎる', (p?.isPitcher ?? false) ? '$nameローテに入ってくれ' : '$name開幕4番いけるやろ', '助っ人ガチャ、今年こそ当たれ', '日本の野球に早く慣れてくれ', '前所属での数字も悪くないし期待できる', 'キャンプでの仕上がりが楽しみ', ?compare];
         }
         return ik
-            ? ['育成外国人は化けると怖い', '$nameええ素材らしいな', 'こういう育成外国人が数年後に大化けする', '安い年俸で夢がある補強やな', if (compare != null) compare]
-            : ['$nameは嫌な助っ人になりそう', '${t.isEmpty ? '' : '$tの'}外国人補強は当たりが多いからな', '外国人は蓋を開けるまで分からん', '対戦するの厄介やな', '日本適応次第でタイトル争い絡みそう', if (compare != null) compare];
+            ? ['育成外国人は化けると怖い', '$nameええ素材らしいな', 'こういう育成外国人が数年後に大化けする', '安い年俸で夢がある補強やな', ?compare]
+            : ['$nameは嫌な助っ人になりそう', '${t.isEmpty ? '' : '$tの'}外国人補強は当たりが多いからな', '外国人は蓋を開けるまで分からん', '対戦するの厄介やな', '日本適応次第でタイトル争い絡みそう', ?compare];
       case _MoveCase.postingStayRejected:
         return mine
             ? [
@@ -661,7 +661,7 @@ class ItemNews {
     final bodyPart = idx >= 0 ? text.substring(idx + 1).trim() : text;
     final items = bodyPart.split('、').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
     final head = items.length <= 1
-        ? '${k}現役ドラフトで${items.isEmpty ? '新戦力を獲得' : items.first}'
+        ? '$k現役ドラフトで${items.isEmpty ? '新戦力を獲得' : items.first}'
         : '現役ドラフト開催！　計${items.length}選手が新天地へ移籍';
     final body = <String>[
       '今季の現役ドラフトが行われ、計${items.length}選手の移籍が決まった。',
@@ -746,9 +746,9 @@ class ItemNews {
           final from = RegExp(r'（(?:日本球界復帰・)?([^）]+)）').firstMatch(text)?.group(1);
           final ik = text.contains('育成') ? '育成' : '';
           if (text.contains('日本球界復帰')) {
-            return '$teamLabel${from != null ? '$fromでプレーしていた' : ''}$nameと${ik}契約を結び、日本球界復帰が決定した。';
+            return '$teamLabel${from != null ? '$fromでプレーしていた' : ''}$nameと$ik契約を結び、日本球界復帰が決定した。';
           }
-          return '$teamLabel${from != null ? '$fromでプレーしていた' : ''}$nameと${ik}契約を結んだと発表した。';
+          return '$teamLabel${from != null ? '$fromでプレーしていた' : ''}$nameと$ik契約を結んだと発表した。';
         case _MoveCase.foreignSign:
           final ik = text.contains('育成');
           return '$teamLabel${ik ? '育成' : '新'}外国人選手として$nameと契約を結んだと発表した。';
@@ -1169,7 +1169,7 @@ class ItemNews {
       body,
       picks.length == 1 ? top.player : null,
       team,
-      fanList(r, mineLines, ['名無しの${t}ファン', '${t}党', 'ライトスタンドの民'], positive: true),
+      fanList(r, mineLines, ['名無しの$tファン', '$t党', 'ライトスタンドの民'], positive: true),
       fanList(r, otherLines, ['他球団ファン', '野球好きの会社員'], positive: true),
     );
   }
@@ -1182,6 +1182,7 @@ class ItemNews {
     final lose = win.id == home.id ? away : home;
     final mvpName = g.mvp?.name;
     final mvpPlayer = mvpName == null ? null : [...home.players, ...away.players].where((p) => p.registeredName == mvpName).firstOrNull;
+    final homeWon = win.id == home.id;
     return ItemNews(
       NewsTopic.game,
       '${m.date.month}/${m.date.day}',
@@ -1190,8 +1191,8 @@ class ItemNews {
       [g.lead, ...g.body],
       mvpPlayer,
       win,
-      g.homeFans,
-      g.awayFans,
+      homeWon ? g.homeFans : g.awayFans,
+      homeWon ? g.awayFans : g.homeFans,
       playerTeam: lose,
       match: m,
       homeTeam: home,

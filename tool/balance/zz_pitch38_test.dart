@@ -12,6 +12,7 @@ import 'package:npb_pennant_app/engine/batting_splits.dart';
 import 'package:npb_pennant_app/engine/match_simulator.dart';
 import 'package:npb_pennant_app/engine/matchup_book.dart';
 import 'package:npb_pennant_app/engine/pitch_catalog.dart';
+import 'package:npb_pennant_app/engine/pitch_engine.dart';
 import 'package:npb_pennant_app/engine/spec_constants.dart';
 import 'package:npb_pennant_app/engine/swing_model.dart';
 import 'package:npb_pennant_app/models/player.dart';
@@ -52,6 +53,13 @@ void main() {
     SwingModel.heavyConK = e('HCK') ?? SwingModel.heavyConK;
     SwingModel.sharpCor = e('SCO') ?? SwingModel.sharpCor;
     SwingModel.veloCor = e('VCO') ?? SwingModel.veloCor;
+    MatchSimulator.dropDeep = e('DDP') ?? MatchSimulator.dropDeep;
+    SwingModel.adjLoss = e('ADJ') ?? SwingModel.adjLoss;
+    SwingModel.frontLoss = e('FRL') ?? SwingModel.frontLoss;
+    SwingModel.frontTop = e('FRT') ?? SwingModel.frontTop;
+    SwingModel.slowRecog = e('SLR') ?? SwingModel.slowRecog;
+    SwingModel.slowCap = e('SLC') ?? SwingModel.slowCap;
+    SwingModel.fastSigK = e('FSK') ?? SwingModel.fastSigK;
     BattingSplits.aptMeet = e('APM') ?? BattingSplits.aptMeet;
     BattingSplits.aptPower = e('APP') ?? BattingSplits.aptPower;
     final tmp = File('${Directory.systemTemp.path}/s25_p38_$pid.sqlite');
@@ -66,6 +74,8 @@ void main() {
     final r = Random(int.parse(env['SEED'] ?? '5'));
     final ty = <String, C>{}, lv = <String, C>{}, loc = <String, C>{}, zone = <String, C>{};
     for (final t in npb) { for (final p in t.players) { p.seasonStats = PlayerStats(); } }
+    var dirt = 0;
+    final dirtBy = <String, int>{};
     var inBall = 0, inStrike = 0, outStrike = 0, outBall = 0, walks = 0, ks = 0, hits = 0;
     for (var g = 0; g < n; g++) {
       final h = copy(npb[g % 12]), w = copy(npb[(g + 1 + (g ~/ 12) % 11) % 12]);
@@ -104,6 +114,7 @@ void main() {
           if (k != null && k.$2 != 0) lv['${x.pitchName}|キ${k.$2}'] ??= C(),
           if (k != null && k.$3 != 0) lv['${x.pitchName}|重${k.$3}'] ??= C(),
         ];
+        if (x.shot != null && Zone.worldZ(x.shot!.z) < 0.22) { dirt++; dirtBy[x.pitchName] = (dirtBy[x.pitchName] ?? 0) + 1; }
         final rr = identical(last[x.paIndex], x) ? paResult(PitchRec(paIndex: x.paIndex, pitchNo: x.pitchNo, battingHome: x.battingHome, batter: x.batter, pitcher: x.pitcher, result: x.result, outcome: x.outcome, balls: x.balls, strikes: x.strikes)) : null;
         for (final c in cells) {
           c.p++;
@@ -121,6 +132,7 @@ void main() {
     print('■ コース');
     for (final m in [zone, loc]) { for (final k in m.keys.toList()..sort()) { print('${k.padRight(14)} ${row(m[k]!)}'); } }
     print('審判：枠の中の見逃しでボール $inBall / ${inBall + inStrike}（${(inBall * 100 / max(1, inBall + inStrike)).toStringAsFixed(1)}%）  枠の外の見逃しでストライク $outStrike / ${outStrike + outBall}（${(outStrike * 100 / max(1, outStrike + outBall)).toStringAsFixed(1)}%）  四球/試合 ${(walks / n / 2).toStringAsFixed(2)} 三振/試合 ${(ks / n / 2).toStringAsFixed(2)} 安打/試合 ${(hits / n / 2).toStringAsFixed(2)}');
+    print('ワンバウンド ${(dirt * 100 / max(1, zone['1ストライク']!.p + zone['2ボール球']!.p)).toStringAsFixed(2)}%（1試合 ${(dirt / n).toStringAsFixed(1)}球）');
     final hz = zone['1ストライク']!.h, hb = zone['2ボール球']!.h, pz = zone['1ストライク']!.p, pb = zone['2ボール球']!.p;
     print('ボール球の安打の割合 ${(hb * 100 / (hz + hb)).toStringAsFixed(1)}%  ゾーン率 ${(pz * 100 / (pz + pb)).toStringAsFixed(1)}%  計 ${((hz + hb) / (zone['1ストライク']!.ab + zone['2ボール球']!.ab)).toStringAsFixed(3)}');
     if (mix) {
@@ -130,7 +142,7 @@ void main() {
       String diff(C lo, C hi) => '打率${lo.avg}→${hi.avg} 空${lo.w.round()}→${hi.w.round()} 本${lo.hrc.toStringAsFixed(1)}→${hi.hrc.toStringAsFixed(1)} 速${lo.e.toStringAsFixed(1)}→${hi.e.toStringAsFixed(1)}';
       for (final s in PitchCatalog.all) {
         if (ty[s.name] == null) continue;
-        print('${s.name} ${row(ty[s.name]!)}');
+        print('${s.name} ${row(ty[s.name]!)} 地${((dirtBy[s.name] ?? 0) * 100 / ty[s.name]!.p).toStringAsFixed(1)}%');
         for (final k in ['速', 'キ', '重']) {
           final l = lv['${s.name}|$k-1'] ?? C(), hh = lv['${s.name}|${k}1'] ?? C();
           if (env['BRIEF'] == null) print('   $k ${diff(l, hh)}');

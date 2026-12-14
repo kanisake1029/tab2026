@@ -1,4 +1,4 @@
-﻿import 'dart:math' show sin, cos, sqrt, log, pi, pow, Random;
+import 'dart:math' show sin, cos, sqrt, log, pi, Random;
 import '../engine/body_gen.dart';
 import '../engine/velo.dart';
 import 'pitching_form.dart';
@@ -170,13 +170,61 @@ class PlayerStats {
   double get era => inningsPitched == 0 ? 0.0 : (earnedRuns * 27) / inningsPitched;
 
   Map<String, dynamic> toJson() => {
-    'games': games, 'atBats': atBats, 'hits': hits, 'homeRuns': homeRuns,
-    'rbi': rbi, 'walks': walks, 'strikeouts': strikeouts, 'stolenBases': stolenBases,
-    'inningsPitched': inningsPitched, 'earnedRuns': earnedRuns, 'pitcherStrikeouts': pitcherStrikeouts,
-    'pitcherWalks': pitcherWalks, 'wins': wins, 'losses': losses, 'saves': saves, 'holds': holds,
-    'doubles': doubles, 'triples': triples, 'sacFlies': sacFlies, 'hitsAllowed': hitsAllowed, 'hrAllowed': hrAllowed,
-    'posGames': posGames, 'posOuts': posOuts, 'fieldChances': fieldChances, 'fieldOuts': fieldOuts,
-    'runs': runs, 'hbp': hbp, 'multiHit': multiHit, 'mouda': mouda, 'cycles': cycles, 'putouts': putouts, 'assists': assists, 'errors': errors, 'dpTurned': dpTurned, 'defOuts': defOuts, 'completeGames': completeGames, 'shutouts': shutouts, 'noHitters': noHitters, 'perfects': perfects, 'hbpAllowed': hbpAllowed, 'pitchApps': pitchApps, 'reliefWins': reliefWins, 'rispAB': rispAB, 'rispH': rispH, 'multiHR': multiHR, 'walkoffs': walkoffs, 'qs': qs, 'tenK': tenK, if (gidp > 0) 'gidp': gidp, if (sacBunts > 0) 'sacB': sacBunts, if (spl.isNotEmpty) 'spl': spl, 'starts': starts, 'caughtStealing': caughtStealing, 'sbAgainst': sbAgainst, 'csAgainst': csAgainst,
+    if (games != 0) 'games': games,
+    if (atBats != 0) 'atBats': atBats,
+    if (hits != 0) 'hits': hits,
+    if (homeRuns != 0) 'homeRuns': homeRuns,
+    if (rbi != 0) 'rbi': rbi,
+    if (walks != 0) 'walks': walks,
+    if (strikeouts != 0) 'strikeouts': strikeouts,
+    if (stolenBases != 0) 'stolenBases': stolenBases,
+    if (inningsPitched != 0) 'inningsPitched': inningsPitched,
+    if (earnedRuns != 0) 'earnedRuns': earnedRuns,
+    if (pitcherStrikeouts != 0) 'pitcherStrikeouts': pitcherStrikeouts,
+    if (pitcherWalks != 0) 'pitcherWalks': pitcherWalks,
+    if (wins != 0) 'wins': wins,
+    if (losses != 0) 'losses': losses,
+    if (saves != 0) 'saves': saves,
+    if (holds != 0) 'holds': holds,
+    if (doubles != 0) 'doubles': doubles,
+    if (triples != 0) 'triples': triples,
+    if (sacFlies != 0) 'sacFlies': sacFlies,
+    if (hitsAllowed != 0) 'hitsAllowed': hitsAllowed,
+    if (hrAllowed != 0) 'hrAllowed': hrAllowed,
+    if (posGames.isNotEmpty) 'posGames': posGames,
+    if (posOuts.isNotEmpty) 'posOuts': posOuts,
+    if (fieldChances != 0) 'fieldChances': fieldChances,
+    if (fieldOuts != 0) 'fieldOuts': fieldOuts,
+    if (runs != 0) 'runs': runs,
+    if (hbp != 0) 'hbp': hbp,
+    if (multiHit != 0) 'multiHit': multiHit,
+    if (mouda != 0) 'mouda': mouda,
+    if (cycles != 0) 'cycles': cycles,
+    if (putouts != 0) 'putouts': putouts,
+    if (assists != 0) 'assists': assists,
+    if (errors != 0) 'errors': errors,
+    if (dpTurned != 0) 'dpTurned': dpTurned,
+    if (defOuts != 0) 'defOuts': defOuts,
+    if (completeGames != 0) 'completeGames': completeGames,
+    if (shutouts != 0) 'shutouts': shutouts,
+    if (noHitters != 0) 'noHitters': noHitters,
+    if (perfects != 0) 'perfects': perfects,
+    if (hbpAllowed != 0) 'hbpAllowed': hbpAllowed,
+    if (pitchApps != 0) 'pitchApps': pitchApps,
+    if (reliefWins != 0) 'reliefWins': reliefWins,
+    if (rispAB != 0) 'rispAB': rispAB,
+    if (rispH != 0) 'rispH': rispH,
+    if (multiHR != 0) 'multiHR': multiHR,
+    if (walkoffs != 0) 'walkoffs': walkoffs,
+    if (qs != 0) 'qs': qs,
+    if (tenK != 0) 'tenK': tenK,
+    if (gidp != 0) 'gidp': gidp,
+    if (sacBunts != 0) 'sacBunts': sacBunts,
+    if (spl.isNotEmpty) 'spl': spl,
+    if (starts != 0) 'starts': starts,
+    if (caughtStealing != 0) 'caughtStealing': caughtStealing,
+    if (sbAgainst != 0) 'sbAgainst': sbAgainst,
+    if (csAgainst != 0) 'csAgainst': csAgainst,
   };
 
   factory PlayerStats.fromJson(Map<String, dynamic> json) => PlayerStats(
@@ -192,7 +240,7 @@ class PlayerStats {
     spl: json['spl'] is Map ? {for (final e in (json['spl'] as Map).entries) '${e.key}': [for (final v in e.value as List) (v as num).toInt()]} : null,
     posOuts: json['posOuts'] != null ? Map<String, int>.from(json['posOuts']) : null,
     fieldChances: json['fieldChances'] ?? 0, fieldOuts: json['fieldOuts'] ?? 0,
-    runs: json['runs'] ?? 0, hbp: json['hbp'] ?? 0, multiHit: json['multiHit'] ?? 0, mouda: json['mouda'] ?? 0, cycles: json['cycles'] ?? 0, putouts: json['putouts'] ?? 0, assists: json['assists'] ?? 0, errors: json['errors'] ?? 0, dpTurned: json['dpTurned'] ?? 0, defOuts: json['defOuts'] ?? 0, completeGames: json['completeGames'] ?? 0, shutouts: json['shutouts'] ?? 0, noHitters: json['noHitters'] ?? 0, perfects: json['perfects'] ?? 0, hbpAllowed: json['hbpAllowed'] ?? 0, pitchApps: json['pitchApps'] ?? 0, reliefWins: json['reliefWins'] ?? 0, rispAB: json['rispAB'] ?? 0, rispH: json['rispH'] ?? 0, multiHR: json['multiHR'] ?? 0, walkoffs: json['walkoffs'] ?? 0, qs: json['qs'] ?? 0, tenK: json['tenK'] ?? 0, gidp: json['gidp'] ?? 0, sacBunts: json['sacB'] ?? 0, starts: json['starts'] ?? 0, caughtStealing: json['caughtStealing'] ?? 0, sbAgainst: json['sbAgainst'] ?? 0, csAgainst: json['csAgainst'] ?? 0,
+    runs: json['runs'] ?? 0, hbp: json['hbp'] ?? 0, multiHit: json['multiHit'] ?? 0, mouda: json['mouda'] ?? 0, cycles: json['cycles'] ?? 0, putouts: json['putouts'] ?? 0, assists: json['assists'] ?? 0, errors: json['errors'] ?? 0, dpTurned: json['dpTurned'] ?? 0, defOuts: json['defOuts'] ?? 0, completeGames: json['completeGames'] ?? 0, shutouts: json['shutouts'] ?? 0, noHitters: json['noHitters'] ?? 0, perfects: json['perfects'] ?? 0, hbpAllowed: json['hbpAllowed'] ?? 0, pitchApps: json['pitchApps'] ?? 0, reliefWins: json['reliefWins'] ?? 0, rispAB: json['rispAB'] ?? 0, rispH: json['rispH'] ?? 0, multiHR: json['multiHR'] ?? 0, walkoffs: json['walkoffs'] ?? 0, qs: json['qs'] ?? 0, tenK: json['tenK'] ?? 0, gidp: json['gidp'] ?? 0, sacBunts: json['sacBunts'] ?? json['sacB'] ?? 0, starts: json['starts'] ?? 0, caughtStealing: json['caughtStealing'] ?? 0, sbAgainst: json['sbAgainst'] ?? 0, csAgainst: json['csAgainst'] ?? 0,
   );
 
   /// 別の成績を足し込む（通算成績づくりに使う）
@@ -218,7 +266,7 @@ class PlayerStats {
   /// 登板数（数え始める前の記録は試合数で代用）
   int get apps => pitchApps > 0 ? pitchApps : games;
   /// 「25登板（18先発）」
-  String get appsText => '${apps}登板${starts > 0 ? '（$starts先発）' : ''}';
+  String get appsText => '$apps登板${starts > 0 ? '（$starts先発）' : ''}';
   double get obp => plateAppearances == 0 ? 0 : (hits + walks) / plateAppearances;
   int get totalBases => hits + doubles + triples * 2 + homeRuns * 3;
   double get slg => atBats == 0 ? 0 : totalBases / atBats;
@@ -586,15 +634,22 @@ class Player {
     quick = (quick + 10).clamp(1, 99);
   }
 
-  /// 成長率 = 才能の倍率 × 向上心の倍率（平均の選手（50・50）が ×1.0）。向上心が主役：
-  ///  向上心 1→×0.2、50→×1.0、80→×1.85、100→×3.0（高いほど急に伸びる。80を超えるとさらに上乗せ）。才能 1→×0.7、100→×1.5（才能だけでは伸びない。努力家は才能が並でも大きく伸びる）
   double get growthRate => rateOf(talent, ambition);
-  static double rateOf(num talent, num ambition) => (0.7 + talent * 0.008) * (0.2 + 2.3 * pow(ambition / 100, 1.5) + (ambition > 80 ? (ambition - 80) / 20 * 0.5 : 0)) / 1.1142;
+  /// 成長率＝才能の倍率×向上心の倍率。50 で 1.0。50〜100 は 才能 1.0〜1.5・向上心 1.0〜2.0、1〜49 はどちらも 0.7〜1.0 の比例配分（最大 3.0、最小 約0.5）
+  static double rateOf(num talent, num ambition) => _rateSide(talent, 1.5) * _rateSide(ambition, 2.0);
+  static double _rateSide(num v, double top) => v >= 50 ? 1 + (v.clamp(50, 100) - 50) / 50 * (top - 1) : 0.7 + (v.clamp(1, 50) - 1) / 49 * 0.3;
 
   /// 一覧に出す名前：日本人は「姓 名」、外国人（F）は姓だけ、それ以外は登録名
   String get listName => nameType == 'F' ? lastName : (nameType == 'A' ? '$lastName $firstName'.trim() : registeredName);
 
-  int get contact => ((contactLeft + contactRight) / 2).round();
+  /// 打者が左投手と対戦する割合（昨季の1軍の投球回から。年度替わりに1回だけ更新する：AppState.updateLeftShare）
+  static double leftShare = 0.3;
+
+  /// ミート（表示・総合力・起用の判断に使う）：対左・対右を、実際に対戦する割合で重みづけした平均
+  int get contact => (contactLeft * leftShare + contactRight * (1 - leftShare)).round();
+
+  /// この投手に対するミート（試合の計算に使う）
+  int contactVs(Player pitcher) => pitcher.throws == 'L' ? contactLeft : contactRight;
 
   /// 連続記録を進める：続いたら add だけ伸ばし、途切れたら0に。自己最高を更新したら期間も残す
   void streakStep(String key, bool keep, DateTime d, {int add = 1}) {
@@ -709,26 +764,31 @@ class Player {
   }
 
   Map<String, dynamic> toJson() {
+    final sJson = seasonStats.toJson();
+    final oJson = openStats.toJson();
+    final fJson = farmStats.toJson();
+    final tJson = thirdStats.toJson();
+    final cJson = career.toJson();
     return {
       'id': id,
       'isPitcher': isPitcher,
       'firstName': firstName,
       'lastName': lastName,
-      'nameType': nameType,
-      'practiceInstruction': practiceInstruction,
-      'customName': customName,
+      if (nameType != 'A') 'nameType': nameType,
+      if (practiceInstruction != 'おまかせ') 'practiceInstruction': practiceInstruction,
+      if (customName.isNotEmpty) 'customName': customName,
       if (customFirst.isNotEmpty) 'customFirst': customFirst,
-      'nationality': nationality,
+      if (nationality != '日本') 'nationality': nationality,
       'age': age,
       'birthDate': birthDate,
       'uniformNumber': uniformNumber,
-      'mainPos': mainPos,
-      'bats': bats,
-      'throws': throws,
+      if (mainPos.isNotEmpty) 'mainPos': mainPos,
+      if (bats != 'R') 'bats': bats,
+      if (throws != 'R') 'throws': throws,
       'height': height,
       'h2': true,
-      'draftType': draftType,
-      'lastDemotedDate': lastDemotedDate,
+      if (draftType != 'A') 'draftType': draftType,
+      if (lastDemotedDate != null) 'lastDemotedDate': lastDemotedDate,
       if (nextNumber != null) 'nextNumber': nextNumber,
       if (numberFreeUntil.isNotEmpty) 'numberFreeUntil': numberFreeUntil,
       if (numberPending) 'numberPending': true,
@@ -768,16 +828,16 @@ class Player {
       'conditionFreq': conditionFreq,
       'conditionPhase': conditionPhase,
       'motivation': motivation,
-      'growthType': growthType,
-      'injuryDays': injuryDays,
-      'injuryName': injuryName,
-      'injurySeverity': injurySeverity,
+      if (growthType != '普通') 'growthType': growthType,
+      if (injuryDays != 0) 'injuryDays': injuryDays,
+      if (injuryName.isNotEmpty) 'injuryName': injuryName,
+      if (injurySeverity != 0) 'injurySeverity': injurySeverity,
       'salary': salary,
-      'contractYears': contractYears,
-      'prevSalary': prevSalary,
-      'ikusei': ikusei,
-      'ikuseiYears': ikuseiYears,
-      'regDays': regDays,
+      if (contractYears != 1) 'contractYears': contractYears,
+      if (prevSalary != 0) 'prevSalary': prevSalary,
+      if (ikusei) 'ikusei': true,
+      if (ikuseiYears != 0) 'ikuseiYears': ikuseiYears,
+      if (regDays != 0) 'regDays': regDays,
       if (faCarryDays > 0) 'faCarryDays': faCarryDays,
       if (prevGames > 0) 'prevGames': prevGames,
       if (prevApps > 0) 'prevApps': prevApps,
@@ -786,14 +846,14 @@ class Player {
       if (faCount > 0) 'faCount': faCount,
       if (faShort > 0) 'faShort': faShort,
       if (partnerMlb.isNotEmpty) 'partner': [partnerMlb, partnerUntil],
-      'retainAsked': retainAsked,
-      'draftInfo': draftInfo,
-      'draftYear': draftYear,
+      if (retainAsked) 'retainAsked': true,
+      if (draftInfo.isNotEmpty) 'draftInfo': draftInfo,
+      if (draftYear != 0) 'draftYear': draftYear,
       if (offJoin != 0) 'offJoin': offJoin,
-      'lastPitched': lastPitched,
-      'consecDays': consecDays,
-      'exp': exp,
-      'potential': potential,
+      if (lastPitched.isNotEmpty) 'lastPitched': lastPitched,
+      if (consecDays != 0) 'consecDays': consecDays,
+      if (exp.isNotEmpty) 'exp': exp,
+      if (potential.isNotEmpty) 'potential': potential,
       'quick': quick,
       if (nationality == '海外') 'adapt': adapt,
       if (twoWay) 'twoWay': true,
@@ -805,27 +865,31 @@ class Player {
       if (abroadStats.isNotEmpty) 'abroadStats': [for (final s in abroadStats) s.toJson()],
       'talent': talent,
       'ambition': ambition,
-      'phaseShift': phaseShift,
-      'curve': [primeStart, riseLen, primeLen, transLen],
-      'yearStart': yearStart,
-      'baseline': baseline,
-      'baselineNote': baselineNote,
-      'honors': honors,
+      if (phaseShift != 0) 'phaseShift': phaseShift,
+      if (primeStart != 0 || riseLen != 2 || primeLen != 4 || transLen != 2) 'curve': [primeStart, riseLen, primeLen, transLen],
+      if (yearStart.isNotEmpty) 'yearStart': yearStart,
+      if (baseline.isNotEmpty) 'baseline': baseline,
+      if (baselineNote.isNotEmpty) 'baselineNote': baselineNote,
+      if (honors.isNotEmpty) 'honors': honors,
       if (firsts.isNotEmpty) 'firsts': firsts,
-      'hitStreak': hitStreak, 'hitStreakBest': hitStreakBest, 'playStreak': playStreak, 'playStreakBest': playStreakBest, 'streaks': streaks,
-      'seasonStats': seasonStats.toJson(),
-      if (openStats.games > 0 || openStats.pitchApps > 0) 'openStats': openStats.toJson(),
-      'farmStats': farmStats.toJson(),
-      'thirdStats': thirdStats.toJson(),
-      'career': career.toJson(),
-      'seasonTeams': seasonTeams,
-      'seasonSplits': seasonSplits,
+      if (hitStreak != 0) 'hitStreak': hitStreak,
+      if (hitStreakBest != 0) 'hitStreakBest': hitStreakBest,
+      if (playStreak != 0) 'playStreak': playStreak,
+      if (playStreakBest != 0) 'playStreakBest': playStreakBest,
+      if (streaks.isNotEmpty) 'streaks': streaks,
+      if (sJson.isNotEmpty) 'seasonStats': sJson,
+      if (oJson.isNotEmpty) 'openStats': oJson,
+      if (fJson.isNotEmpty) 'farmStats': fJson,
+      if (tJson.isNotEmpty) 'thirdStats': tJson,
+      if (cJson.isNotEmpty) 'career': cJson,
+      if (seasonTeams.isNotEmpty) 'seasonTeams': seasonTeams,
+      if (seasonSplits.isNotEmpty) 'seasonSplits': seasonSplits,
       if (seasonParts.isNotEmpty) 'seasonParts': seasonParts,
       if (partBase.isNotEmpty) 'partBase': partBase,
-      'moves': moves,
+      if (moves.isNotEmpty) 'moves': moves,
       if (amPath.isNotEmpty) 'amp': amPath,
       if (typeSet.isNotEmpty) 'typ': typeSet,
-      'careerEstimated': careerEstimated,
+      if (careerEstimated) 'careerEstimated': true,
     };
   }
 

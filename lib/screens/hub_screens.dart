@@ -15,7 +15,6 @@ import 'records_screen.dart';
 import 'reinforce_screens.dart';
 import 'scorer_tab.dart';
 
-const _ink = Color(0xFF1C1917);
 const _sub = Color(0xFF78716C);
 const _bg = Color(0xFFF5F5F4);
 

@@ -31,7 +31,7 @@ class PlayerOutline {
     if (role == 'セットアッパー') parts.add('${s.holds}ホールド');
     if (role == '中継ぎ' && s.holds + s.saves > 0) parts.add('${s.holds}ホールド${s.saves > 0 ? '・${s.saves}セーブ' : ''}');
     parts.add('防御率${s.era.toStringAsFixed(2)}');
-    if (s.inningsPitched >= 90) parts.add('${_ip(s.inningsPitched)}');
+    if (s.inningsPitched >= 90) parts.add(_ip(s.inningsPitched));
     if (s.pitcherStrikeouts >= 50) parts.add('${s.pitcherStrikeouts}奪三振');
     return parts.join('、');
   }

@@ -202,7 +202,7 @@ class Team {
     final protected = <String>{
       ...lineup.map((l) => l.playerId),
       ...winningPattern.where((e) => e.isNotEmpty),
-      if (today != null) today,
+      ?today,
     };
 
     // 1) 今日投げない先発をベンチ外に。人数があふれたら（7人ローテ）明後日の先発をロング要員としてベンチに残す

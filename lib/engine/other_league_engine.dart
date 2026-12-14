@@ -35,8 +35,8 @@ class OtherLeagueEngine {
     (const OLeague(id: 'JP6', name: '日本海リーグ', group: '日本独立', level: '日本独立', mean: 42, ageLo: 19, ageHi: 30, games: 120, startM: 3, startD: 22, endM: 9, endD: 30, divisions: ['']), [3]),
   ];
 
-  /// リーグの打率の水準を合わせる補正（MLB ≒ .240・やや投高、KBO ≒ .265、CPBL ≒ .270、メキシカン ≒ .285）
-  static const hitAdj = {'MLB': 0.002, 'AAA': 0.022, 'AA': 0.02, 'A': 0.018, 'KBO': 0.048, 'CPBL': 0.04, 'MEX': 0.012, 'ME': 0.05, 'AUS': 0.05, 'JP1': 0.0, 'JP2': 0.0, 'JP3': 0.0, 'JP4': 0.0, 'JP5': 0.0, 'JP6': 0.0};
+  /// リーグの打率の水準を合わせる補正（安打の確率に足す）：MLB は投高（.240前後）、3A・日本独立はやや打高、メキシカン以下は打高（リーグ打率 .275〜.285、首位打者 .400 がたまに出る）
+  static const hitAdj = {'MLB': -0.006, 'AAA': 0.02, 'AA': 0.045, 'A': 0.045, 'KBO': 0.06, 'CPBL': 0.06, 'MEX': 0.05, 'ME': 0.055, 'AUS': 0.05, 'US1': 0.045, 'US2': 0.055, 'US3': 0.05, 'US4': 0.05, 'US5': 0.05, 'US6': 0.05, 'JP1': 0.02, 'JP2': 0.02, 'JP3': 0.02, 'JP4': 0.02, 'JP5': 0.02, 'JP6': 0.02};
 
   /// リーグごとの出身国の割合（日本独立は '日本' が日本人）
   static const _usMix = [('アメリカ', 66), ('ドミニカ', 16), ('キューバ', 5), ('メキシコ', 5), ('オーストラリア', 3), ('韓国', 2), ('台湾', 2), ('チェコ', 1)];
@@ -53,7 +53,39 @@ class OtherLeagueEngine {
   static const _jpIndyForeign = [('アメリカ', 60), ('ドミニカ', 25), ('台湾', 8), ('韓国', 7)];
 
   /// 本塁打の出やすさの補正（打高のリーグ）
-  static const hrAdj = {'KBO': 0.014, 'ME': 0.025, 'AUS': 0.025, 'MEX': 0.0};
+  static const hrAdj = {'KBO': 0.008, 'ME': 0.012, 'AUS': 0.012, 'MEX': 0.006, 'CPBL': 0.004};
+
+  /// NPB との力の差（NPB の1軍のレギュラー・投手の水準からの差）。序列：
+  ///  MLB（＋7）＞ NPB ＞ 3A・日本独立 ＞ メキシカン・米独立 ＞ 2A ＞ KBO ＞ CPBL ＞ 豪州 ＞ 1A ＞ 中東
+  ///  毎年1月1日に、各リーグの水準をこの差に合わせ直す（NPB の能力の水準が年ごとに動いても序列が崩れないように）
+  static const levelGap = {
+    'MLB': 7.0, 'AAA': -7.0, 'MEX': -10.0, 'AA': -13.0, 'KBO': -15.0, 'CPBL': -16.0, 'AUS': -18.0, 'A': -19.0, 'ME': -22.0,
+    'US1': -10.0, 'US2': -10.0, 'US3': -11.0, 'US4': -11.0, 'US5': -12.0, 'US6': -12.0,
+    'JP1': -7.0, 'JP2': -7.0, 'JP3': -8.0, 'JP4': -8.0, 'JP5': -8.0, 'JP6': -8.0,
+  };
+
+  /// 各リーグの水準を NPB に合わせる：レギュラー（打者はミート・パワー、投手は上位10人の球威・制球）の平均が「NPB＋levelGap」になるよう、
+  ///  そのリーグの選手（NPB から移った選手は除く）の能力をまとめてずらす。選手どうしの差はそのまま
+  static void alignLevels(OtherWorld w, double npbBat, double npbPit) {
+    double avg(Iterable<double> l) => l.isEmpty ? 0 : l.reduce((a, b) => a + b) / l.length;
+    for (final lg in leagues.values) {
+      final ts = w.teamsOf(lg.id);
+      if (ts.isEmpty) continue;
+      final gap = levelGap[lg.id] ?? -20.0;
+      final bats = [for (final t in ts) ...side(t).lineup];
+      final pits = [
+        for (final t in ts) ...(t.players.where((p) => p.isPitcher).toList()..sort((a, b) => b.ovr.compareTo(a.ovr))).take(10),
+      ];
+      final db = npbBat + gap - avg(bats.map((p) => (p.contact + p.power) / 2));
+      final dp = npbPit + gap - avg(pits.map((p) => (p.pitchPower + p.control) / 2));
+      for (final t in ts) {
+        for (final p in t.players) {
+          if (w.fromNpb.containsKey(p.id)) continue;
+          _shift(p, p.isPitcher ? dp : db);
+        }
+      }
+    }
+  }
 
   static final Map<String, OLeague> leagues = {for (final d in defs) d.$1.id: d.$1};
   static const groups = ['アメリカ', 'アジア', '中南米', 'その他', '米独立', '日本独立'];
@@ -336,16 +368,20 @@ class OtherLeagueEngine {
 
   /// 1チームの今日の顔ぶれ：守備位置ごとに一番の選手＋指名打者、先発は5人のローテ
   static QuickSide side(OTeam t) {
-    final bats = t.players.where((p) => !p.isPitcher && p.injuryDays <= 0).toList()..sort((a, b) => b.ovr.compareTo(a.ovr));
+    final bats = t.players.where((p) => !p.isPitcher && p.injuryDays <= 0).toList()..sort((a, b) => batValue(b).compareTo(batValue(a)));
     final lineup = <Player>[];
-    for (final pos in const ['捕手', '一塁手', '二塁手', '三塁手', '遊撃手', '左翼手', '中堅手', '右翼手']) {
-      final p = bats.where((p) => p.mainPosition == pos && !lineup.contains(p)).firstOrNull ?? bats.where((p) => !lineup.contains(p)).firstOrNull;
-      if (p != null) lineup.add(p);
+    // 守備の難しい位置から：打力＋今季の調子＋その位置の守備（難しい位置ほど守備を重く）
+    for (final (pos, k) in const [('捕手', 0.55), ('遊撃手', 0.45), ('二塁手', 0.35), ('中堅手', 0.35), ('三塁手', 0.25), ('右翼手', 0.2), ('左翼手', 0.15), ('一塁手', 0.1)]) {
+      double sc(Player p) => batValue(p) + form(p) + (fieldAt(p, pos) - 60) * k - (p.mainPosition == pos ? 0 : 6);
+      final c = bats.where((p) => !lineup.contains(p)).toList();
+      if (c.isEmpty) break;
+      c.sort((a, b) => sc(b).compareTo(sc(a)));
+      lineup.add(c.first);
     }
-    final dh = bats.where((p) => !lineup.contains(p)).firstOrNull;
-    if (dh != null) lineup.add(dh);
+    final dhC = bats.where((p) => !lineup.contains(p)).toList()..sort((a, b) => (batValue(b) + form(b)).compareTo(batValue(a) + form(a)));
+    if (dhC.isNotEmpty) lineup.add(dhC.first);
     // 打順：出塁・長打のある順に（簡易）
-    lineup.sort((a, b) => (b.contactLeft + b.contactRight + b.power + b.eye).compareTo(a.contactLeft + a.contactRight + a.power + a.eye));
+    lineup.sort((a, b) => (b.contact * 2 + b.power + b.eye).compareTo(a.contact * 2 + a.power + a.eye));
     final pits = t.players.where((p) => p.isPitcher).toList()..sort((a, b) => (b.stamina * 0.6 + b.ovr * 0.4).compareTo(a.stamina * 0.6 + a.ovr * 0.4));
     final rot = pits.take(5).toList();
     final starter = rot.isEmpty ? pits.first : rot[t.rotation % rot.length];
@@ -355,9 +391,67 @@ class OtherLeagueEngine {
     return QuickSide(lineup, starter, rest, closer);
   }
 
+  /// 打者としての力（ミート・パワー・選球眼が中心。走力は少し）
+  static double batValue(Player p) => p.contact * 0.55 + p.power * 0.22 + p.eye * 0.13 + p.run * 0.1;
+
+  /// 今季の調子（OPS。打席が増えるほど重く）：打てていない選手はスタメンから外れていく
+  static double form(Player p) {
+    final s = p.seasonStats;
+    final pa = s.plateAppearances;
+    if (pa < 40) return 0;
+    return ((s.ops - 0.700) * 80).clamp(-20.0, 8.0) * min(1.0, pa / 150);
+  }
+
+  /// その守備位置の守備の値
+  static int fieldAt(Player p, String pos) => switch (pos) {
+        '捕手' => p.fieldC,
+        '一塁手' => p.field1B,
+        '二塁手' => p.field2B,
+        '三塁手' => p.field3B,
+        '遊撃手' => p.fieldSS,
+        '左翼手' => p.fieldLF,
+        '中堅手' => p.fieldCF,
+        _ => p.fieldRF,
+      };
+
+  /// シーズン中の入れ替え（毎月1日）：MLB の球団ごとに、3A の一番いい打者・投手が、MLB の一番悪い選手（力＋今季の調子）を上回れば入れ替える
+  ///  （打てない選手が1年中スタメンに居座らない。戦力外級の選手が上がっても、打てなければすぐ落ちる）
+  static void callUps(OtherWorld w) {
+    for (final mlb in w.teamsOf('MLB')) {
+      final aaa = w.teams.where((t) => t.leagueId == 'AAA' && t.org == mlb.id).firstOrNull;
+      if (aaa == null) continue;
+      for (final pitcher in [false, true]) {
+        double v(Player p) => pitcher ? p.ovr + pitchForm(p) : batValue(p) + form(p);
+        for (var k = 0; k < 2; k++) {
+          final up = aaa.players.where((p) => p.isPitcher == pitcher && p.injuryDays <= 0).toList()..sort((a, b) => v(b).compareTo(v(a)));
+          final down = mlb.players.where((p) => p.isPitcher == pitcher).toList()..sort((a, b) => v(a).compareTo(v(b)));
+          if (up.isEmpty || down.isEmpty || v(up.first) < v(down.first) + 3) break;
+          // 捕手は捕手と入れ替える（MLB に捕手がいなくならないように）
+          final d = down.first, u = up.first;
+          if (!pitcher && d.mainPosition == '捕手' && u.mainPosition != '捕手' && mlb.players.where((p) => p.mainPosition == '捕手').length <= 2) break;
+          mlb.players.remove(d);
+          aaa.players.remove(u);
+          mlb.players.add(u);
+          aaa.players.add(d);
+        }
+      }
+    }
+  }
+
+  /// 投手の今季の調子（防御率。30回以上で）
+  static double pitchForm(Player p) {
+    final s = p.seasonStats;
+    if (s.inningsPitched < 90) return 0;
+    return ((4.0 - s.era) * 3).clamp(-10.0, 6.0) * min(1.0, s.inningsPitched / 300);
+  }
+
+  /// 昇格・降格の順位づけの力（野手は打力を中心に、守備は少し）
+  static double promoteValue(Player p) => p.isPitcher ? p.ovr.toDouble() : batValue(p) * 0.8 + fieldAt(p, p.mainPosition) * 0.2;
+
   /// その日の試合（シーズン中のリーグだけ。試合のある日は、試合数÷日数の割合で決まる）
   static void playDay(OtherWorld w, DateTime d) {
     final r = Random(d.millisecondsSinceEpoch ~/ 86400000 * 131 + 7);
+    if (d.day == 1 && leagues['MLB']!.inSeason(d)) callUps(w);
     for (final lg in leagues.values) {
       if (!lg.inSeason(d)) continue;
       final ts = w.teamsOf(lg.id)..shuffle(r);
@@ -542,7 +636,7 @@ class OtherLeagueEngine {
         for (final t in chain) {
           t.players.removeWhere((p) => p.isPitcher == pitcher);
         }
-        pool.sort((a, b) => b.ovr.compareTo(a.ovr));
+        pool.sort((a, b) => promoteValue(b).compareTo(promoteValue(a)));
         // 若い選手は下から（同じ力なら若手は下のレベルで育てる）
         var i = 0;
         for (final t in chain) {

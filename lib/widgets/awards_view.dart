@@ -65,14 +65,14 @@ Widget awardCard(String title, List<Widget> children, {Widget? trailing, IconDat
           const SizedBox(width: 8),
           if (icon != null) ...[Icon(icon, size: 17, color: accent), const SizedBox(width: 5)],
           Expanded(child: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: awardsNavy))),
-          if (trailing != null) trailing,
+          ?trailing,
         ]),
         const SizedBox(height: 10),
         ...children,
       ]),
     );
 
-/// 実シーズンの表彰データ（awards_<year>）を表示する共通ウィジェット
+/// 実シーズンの表彰データ（`awards_<year>`）を表示する共通ウィジェット
 class SeasonAwardsBody extends StatefulWidget {
   final AppState app;
   final int year;

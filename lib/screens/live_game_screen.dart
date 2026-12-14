@@ -180,7 +180,7 @@ class _LiveGameScreenState extends State<LiveGameScreen> with SingleTickerProvid
     final order = _st.isTop ? _s.awayOrder : _s.homeOrder;
     if (order.isEmpty) return '';
     final batter = order[(_st.isTop ? _s.awayBatterIndex : _s.homeBatterIndex) % order.length];
-    final key = '${_myBatting}|${pitcher.id}|${batter.id}|${_s.pitchEvents.length ~/ 10}|${_scout.length}';
+    final key = '$_myBatting|${pitcher.id}|${batter.id}|${_s.pitchEvents.length ~/ 10}|${_scout.length}';
     if (key == _scoutKey) return _scoutText;
     final live = [
       for (final e in _s.pitchEvents)
@@ -494,9 +494,10 @@ class _LiveGameScreenState extends State<LiveGameScreen> with SingleTickerProvid
 
   Future<void> _pinchHit() async {
     final order = _myHome ? _s.homeOrder : _s.awayOrder;
+    if (order.isEmpty) return;
     final cur = order[_sim.nextBatterSlot(_s, _myHome) % order.length];
     final p = await _pickPlayer('代打を選択', _sim.availableBatters(_s, _myHome), note: '今の打者：${cur.listName}（${PlayerRow.defaultSub(cur)}）');
-    if (p == null) return;
+    if (p == null || !mounted) return;
     setState(() => _sim.pinchHit(_s, _myHome, p));
     _scrollLog();
   }
@@ -505,9 +506,9 @@ class _LiveGameScreenState extends State<LiveGameScreen> with SingleTickerProvid
     final bases = <int>[if (_st.runner1B != null) 1, if (_st.runner2B != null) 2, if (_st.runner3B != null) 3];
     if (bases.isEmpty) return;
     final base = await _choose<int>('代走を出す走者', [for (final b in bases) _Opt(b, '$b塁走者', b == 1 ? _st.runner1B ?? '' : (b == 2 ? _st.runner2B ?? '' : _st.runner3B ?? ''))]);
-    if (base == null) return;
+    if (base == null || !mounted) return;
     final p = await _pickPlayer('代走を選択', _sim.availableBatters(_s, _myHome)..sort((a, b) => b.run.compareTo(a.run)), sort: false, note: '走力の高い順');
-    if (p == null) return;
+    if (p == null || !mounted) return;
     setState(() => _sim.pinchRun(_s, _myHome, base, p));
     _scrollLog();
   }
@@ -515,7 +516,7 @@ class _LiveGameScreenState extends State<LiveGameScreen> with SingleTickerProvid
   Future<void> _changePitcher() async {
     final now = _myHome ? _s.homePitcher : _s.awayPitcher;
     final p = await _pickPlayer('継投：投手を選択', _sim.availablePitchers(_s, _myHome), note: '今の投手：${now.listName}（${_s.gamePitchCounts[now.id] ?? 0}球）');
-    if (p == null) return;
+    if (p == null || !mounted) return;
     setState(() => _sim.changePitcher(_s, _myHome, p));
     _scrollLog();
   }
@@ -552,7 +553,7 @@ class _LiveGameScreenState extends State<LiveGameScreen> with SingleTickerProvid
     if (p == null || !mounted) return;
     const positions = ['捕', '一', '二', '三', '遊', '左', '中', '右', 'DH'];
     final pos = await _choose<String>('守備位置', [for (final x in positions) _Opt(x, x, '')]);
-    if (pos == null) return;
+    if (pos == null || !mounted) return;
     setState(() => _sim.defensiveSwap(_s, _myHome, slot, p, pos));
     _scrollLog();
   }
@@ -1417,7 +1418,8 @@ class _LiveGameScreenState extends State<LiveGameScreen> with SingleTickerProvid
     }
 
     // 見出し：攻撃／守備と解除
-    if (only == null) children.add(Row(children: [
+    if (only == null) {
+      children.add(Row(children: [
       Text(widget.manage ? (_myBatting ? '攻撃の采配' : '守備の采配') : '簡易采配（交代のみ）', style: const TextStyle(color: Color(0xFF15803D), fontSize: 13, fontWeight: FontWeight.w900)),
       const SizedBox(width: 6),
       if (widget.manage) const Expanded(child: Text('もう一度押すと解除', overflow: TextOverflow.ellipsis, style: TextStyle(color: _muted, fontSize: 10))) else const Spacer(),
@@ -1431,6 +1433,7 @@ class _LiveGameScreenState extends State<LiveGameScreen> with SingleTickerProvid
           ),
         ),
     ]));
+    }
     if (scout.isNotEmpty && only == null) {
       children.add(GestureDetector(
         onTap: () => showDialog<void>(context: context, builder: (_) => AlertDialog(title: const Text('スコアラー'), content: Text(scout), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('閉じる'))])),

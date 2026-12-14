@@ -191,50 +191,54 @@ class CoachEngine {
 
   // ───────── 練習効果の倍率 ─────────
 
-  /// 練習効果の倍率 ＝（指導力÷60）× 相性 × 人望の補正（0.85〜1.15）。0.6〜1.8
-  ///  ※企画書は「指導力÷50」だが、生成するコーチの平均がおよそ60なので、平均で1倍になるよう60で割る
+  /// コーチの良さ（リーグ平均と比べる前の値）＝（指導力÷60）× 人望の補正（0.85〜1.15）
+  static double quality(Coach c, String key) => (c.trueAbil[key] ?? 50) / 60 * (0.85 + (c.trueAbil['人望'] ?? 50) / 100 * 0.3);
+
+  static const minMult = 0.9, maxMult = 1.2;
+  static const _vacant = 0.6; // 空席のときの良さ（いちばん低い扱い）
+  static const _avgAffinity = 1.03; // 相性の平均の目安
+
+  /// リーグ平均の球団を 1.0 とした倍率（0.9〜1.2）。全球団が良いコーチをそろえれば全員 1.0 で、リーグ全体の能力は上がらない
+  static double relative(double v, double avg) => (1 + (v / avg - 1) * 0.25).clamp(minMult, maxMult);
+
+  /// その球団のコーチの良さ（相性は平均として）。level：1軍 ''・'2軍'・'3軍'。group：打撃・守備走塁・投手
+  static double teamQuality(String level, String group, String key, Map<String, Coach> staff, Map<String, List<Coach>> third, int ikuseiCount) =>
+      _quality(level, group, key, staff, third, ikuseiCount, (_) => _avgAffinity);
+
+  static double _quality(String level, String group, String key, Map<String, Coach> staff, Map<String, List<Coach>> third, int ikuseiCount, double Function(Coach) aff) {
+    double one(Coach? c) => c == null ? _vacant : quality(c, key) * aff(c);
+    if (level != '3軍') return one(staff['$level$group']);
+    final list = third['3軍$group'] ?? const <Coach>[];
+    final lf = loadFactor(ikuseiCount, third.values.fold<int>(0, (a, l) => a + l.length));
+    if (list.isEmpty) return one(staff['2軍$group']) * 0.9 * lf;
+    return list.map(one).reduce((a, b) => a + b) / list.length * lf;
+  }
+
+  /// 練習効果の倍率：指導力・相性・人望を、リーグ平均（avg）と比べて決める。0.9〜1.2
   ///  育成選手は3軍のコーチ（複数人なら平均）が見て、負荷の係数をかける。3軍のコーチがいなければ2軍のコーチ（×0.9）
-  static double practiceMultiplier(Player p, GrowthStat s, Team t, Map<String, Coach> staff, {Map<String, List<Coach>> third = const {}, int ikuseiCount = 0}) {
-    final farm = !t.roster1G.contains(p.id);
-    final ik = p.ikusei;
-    String role;
+  static double practiceMultiplier(Player p, GrowthStat s, Team t, Map<String, Coach> staff, {Map<String, List<Coach>> third = const {}, int ikuseiCount = 0, double Function(String level, String group, String key)? avg}) {
+    final level = p.ikusei ? '3軍' : (t.roster1G.contains(p.id) ? '' : '2軍');
+    String group;
     String key;
     switch (s.group) {
       case 'bat':
-        role = ik ? '3軍打撃' : (farm ? '2軍打撃' : '打撃');
+        group = '打撃';
         key = '打撃';
         break;
       case 'field':
-        role = ik ? '3軍守備走塁' : (farm ? '2軍守備走塁' : '守備走塁');
+        group = '守備走塁';
         key = s.key == 'run' ? '走塁' : '守備';
         break;
       case 'pitch':
-        role = ik ? '3軍投手' : (farm ? '2軍投手' : '投手');
+        group = '投手';
         key = const {'velocity': '球速球威', 'pitchPower': '球速球威', 'control': '制球', 'clutchPitching': '制球', 'stamina': 'スタミナ'}[s.key] ?? (s.key.endsWith('heaviness') ? '球速球威' : '制球'); // 球種の重さは球威、キレ・変化量は制球の指導力
         break;
       default:
         return 1.0;
     }
-    double one(Coach c) {
-      final abil = c.trueAbil[key] ?? 50;
-      final rep = 0.85 + (c.trueAbil['人望'] ?? 50) / 100 * 0.3;
-      return (abil / 60) * affinity(c.type, playerType(p)) * rep;
-    }
-
-    if (ik) {
-      final list = third[role] ?? const <Coach>[];
-      final n = third.values.fold<int>(0, (a, l) => a + l.length);
-      final lf = loadFactor(ikuseiCount, n);
-      if (list.isEmpty) {
-        final c2 = staff[role.replaceFirst('3軍', '2軍')];
-        return ((c2 == null ? 0.9 : one(c2) * 0.9) * lf).clamp(0.6, 1.8);
-      }
-      final avg = list.map(one).reduce((a, b) => a + b) / list.length;
-      return (avg * lf).clamp(0.6, 1.8);
-    }
-    final c = staff[role];
-    if (c == null) return 0.9; // 空席
-    return one(c).clamp(0.6, 1.8);
+    final pt = playerType(p);
+    final v = _quality(level, group, key, staff, third, ikuseiCount, (c) => affinity(c.type, pt));
+    return relative(v, avg == null ? 1.0 : avg(level, group, key));
   }
 
   // ───────── 生成 ─────────

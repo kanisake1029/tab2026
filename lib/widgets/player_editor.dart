@@ -227,7 +227,7 @@ class _PlayerEditorState extends State<PlayerEditor> {
         padding: const EdgeInsets.fromLTRB(8, 5, 8, 5),
         decoration: BoxDecoration(color: Colors.white, border: Border.all(color: _line)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900)), const Spacer(), if (trailing != null) trailing]),
+          Row(children: [Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900)), const Spacer(), ?trailing]),
           const SizedBox(height: 2),
           ...rows,
         ]),
@@ -427,7 +427,7 @@ class _PlayerEditorState extends State<PlayerEditor> {
 
   List<Widget> _abilitySections() {
     final batting = _section('打撃', [
-      _displayRow('ミート', GradeUtils.getGrade(p.contact), '${p.contact}', note: '対左右の平均'),
+      _displayRow('ミート', GradeUtils.getGrade(p.contact), '${p.contact}', note: '対戦する割合で平均（左${(Player.leftShare * 100).round()}%）'),
       _abilityRow('ミート（対左）', p.contactLeft, (v) => p.contactLeft = v),
       _abilityRow('ミート（対右）', p.contactRight, (v) => p.contactRight = v),
       _abilityRow('パワー', p.power, (v) => p.power = v),
@@ -480,7 +480,7 @@ class _PlayerEditorState extends State<PlayerEditor> {
       _abilityRow('スタミナ', p.stamina, (v) => p.stamina = v),
       _abilityRow('ピンチ', p.clutchPitching, (v) => p.clutchPitching = v),
       _abilityRow('クイック', p.quick, (v) => p.quick = v),
-      Container(
+      SizedBox(
         height: 38,
         child: Row(children: [
           const Expanded(child: Text.rich(TextSpan(children: [TextSpan(text: '腕の角度', style: TextStyle(fontSize: 13.5)), TextSpan(text: '  0＝真上 90＝真横 135＝下から（度）', style: TextStyle(fontSize: 11, color: _sub))]))),

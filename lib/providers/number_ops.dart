@@ -8,9 +8,6 @@ extension NumberOps on AppState {
   /// 背番号の記録を始めた日
   static const historyFrom = '2026-02-01';
 
-  /// オフシーズン即時変更は廃止（既存選手およびオフ期間入団の変更・決定は一律で開幕前日に反映する）
-  bool get isOffseasonNumberFree => false;
-
   /// 開幕前日より前（ドラフト会議日10/31〜3月の開幕前日）のオフシーズンか
   ///  シーズン中（3月の開幕〜ドラフト会議前日10/30）は false
   bool isBeforeOpeningDay([DateTime? at]) {

@@ -209,7 +209,7 @@ class RosterEngine {
       final wantPitcher = pitchers1G < 15;
       final foreign = t.roster1G.where((id) => pmap[id]!.foreignSlot).length;
       final cands = t.players
-          .where((p) => !t.roster1G.contains(p.id) && !p.ikusei && !p.isInjuredOut && (!p.foreignSlot || LeagueRules.underBench(foreign)))
+          .where((p) => !t.roster1G.contains(p.id) && !p.ikusei && !p.isInjuredOut && (!p.foreignSlot || LeagueRules.under1G(foreign)))
           .toList()
         ..sort((a, b) => ((b.isPitcher == wantPitcher ? 20 : 0) + b.ovr).compareTo((a.isPitcher == wantPitcher ? 20 : 0) + a.ovr));
       if (cands.isEmpty) break;
@@ -255,7 +255,7 @@ class RosterEngine {
     final pitchers = healthy.where((p) => p.isPitcher).toList()..sort((a, b) => sc[b.id]!.compareTo(sc[a.id]!));
     if (fielders.length < 9 || pitchers.length < 8) return;
     var foreign = 0;
-    bool foreignOk(Player p) => !p.foreignSlot || LeagueRules.underBench(foreign);
+    bool foreignOk(Player p) => !p.foreignSlot || LeagueRules.under1G(foreign);
 
     // スタメン：守備の難しい位置から、その位置の選手を優先
     final used = <String>{};
@@ -287,11 +287,15 @@ class RosterEngine {
     }
     // 打順：1番は出塁と走力、4番は長打、ほかは打力順
     final order = byPos.entries.toList()..sort((a, b) => _hitScore(b.value).compareTo(_hitScore(a.value)));
-    final lead = (List.of(order.take(6))..sort((a, b) => (b.value.contact + b.value.eye + b.value.run).compareTo(a.value.contact + a.value.eye + a.value.run))).first;
-    final clean = (List.of(order.take(5).where((e) => e != lead))..sort((a, b) => b.value.power.compareTo(a.value.power))).first;
-    final rest = order.where((e) => e != lead && e != clean).toList();
-    final batting = [lead, ...rest.take(2), clean, ...rest.skip(2)];
-    t.lineup = [for (final e in batting) LineupEntry(playerId: e.value.id, position: e.key)];
+    if (order.length >= 2) {
+      final lead = (List.of(order.take(6))..sort((a, b) => (b.value.contact + b.value.eye + b.value.run).compareTo(a.value.contact + a.value.eye + a.value.run))).first;
+      final clean = (List.of(order.take(5).where((e) => e != lead))..sort((a, b) => b.value.power.compareTo(a.value.power))).first;
+      final rest = order.where((e) => e != lead && e != clean).toList();
+      final batting = [lead, ...rest.take(2), clean, ...rest.skip(2)];
+      t.lineup = [for (final e in batting) LineupEntry(playerId: e.value.id, position: e.key)];
+    } else {
+      t.lineup = [for (final e in order) LineupEntry(playerId: e.value.id, position: e.key)];
+    }
 
     // 投手：先発はスタミナ重視、方程式は残りの上位
     final starters = (List.of(pitchers.where(foreignOk))..sort((a, b) => (sc[b.id]! + b.stamina * 0.5).compareTo(sc[a.id]! + a.stamina * 0.5))).take(t.rotationCount).toList();
@@ -327,8 +331,11 @@ class RosterEngine {
       first.add(p.id);
       if (p.foreignSlot) foreign++;
     }
-    final backupC = fielders.where((p) => p.mainPosition == '捕手' && !first.contains(p.id));
-    if (backupC.isNotEmpty) first.add(backupC.first.id);
+    final backupC = fielders.where((p) => p.mainPosition == '捕手' && !first.contains(p.id) && foreignOk(p)).firstOrNull;
+    if (backupC != null) {
+      first.add(backupC.id);
+      if (backupC.foreignSlot) foreign++;
+    }
     for (final p in fielders) {
       if (first.length >= max1G) break;
       if (first.contains(p.id) || !foreignOk(p)) continue;
@@ -339,6 +346,7 @@ class RosterEngine {
       if (first.length >= max1G) break;
       if (first.contains(p.id) || !foreignOk(p)) continue;
       first.add(p.id);
+      if (p.foreignSlot) foreign++;
     }
     t.roster1G = first.toList();
     t.manualBenchOut = [];

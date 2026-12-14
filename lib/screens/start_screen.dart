@@ -180,7 +180,7 @@ class _StartScreenState extends State<StartScreen> {
         children: [
           Text('プロ野球ペナントシミュレーション', style: TextStyle(color: _greenText, fontSize: 13)),
           SizedBox(width: 8),
-          Text('v1.0.4', style: TextStyle(color: _gold, fontSize: 13, fontWeight: FontWeight.bold)),
+          Text('v1.0.4.test', style: TextStyle(color: _gold, fontSize: 13, fontWeight: FontWeight.bold)),
         ],
       ),
     ]);

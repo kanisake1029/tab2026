@@ -2,18 +2,18 @@ import 'dart:math';
 import 'facility_engine.dart';
 import '../models/finance.dart';
 import '../models/player.dart';
+import '../models/seat_area.dart';
 import '../models/team.dart';
 
 /// 球団経営の計算（単位：万円）
-///  目安：平均的な球団は 収入 約130億（入場料95・グッズ飲食20・放映権14・スポンサー5〜15）、
+///  目安：平均的な球団は 収入 約130億（入場料95・グッズ飲食（原価を引いて）15・放映権14・スポンサー5〜15・ファンクラブ3）、
 ///  支出 約130億（年俸30＋コーチ3＋運営費約100）で、ほぼ収支が釣り合う
 class FinanceEngine {
   static const operatingPerMonth = 88000; // 運営費（年105億。試合のある月が重く、オフは軽い）
   static const capacity = 50000;          // 球場の収容人数（ver1.0 は12球団とも同じ球場）
   static const initialFunds = 1500000;    // 初期の資金（150億円）。自球団は開始時に50億〜200億円から選べる
-  static const _demandBase = 40000;       // 観客の需要の基準（人気50・勝率5割で約3万人）
-  static const goodsPerFan = 700;         // 観客1人あたりのグッズ・飲食の売上（円）
-  static const basePrice = 4000;          // 標準のチケット価格（円）
+  static const _demandBase = 41000;       // 観客の需要の基準（平均のファンの数の球団で、1試合平均が NPB の 31,675人（2026年）になるように）
+  static const goodsPerFan = 2000;        // 観客1人あたりのグッズ・飲食の売上（円）。原価（FacilityEngine.costRate、標準65%）を引くと 700円
   static const maxSponsors = 6;
 
   static double _g(Random r) {
@@ -26,56 +26,111 @@ class FinanceEngine {
   static TeamFinance create(Team t, Random r, {required bool cpu}) => TeamFinance(
         teamId: t.id,
         capacity: capacity,
-        popularity: (52 + _g(r) * 9).round().clamp(30, 80),
+        popularity: (49 + _g(r) * 9).round().clamp(27, 77),
         funds: initialFunds,
-        ticketPrice: basePrice,
         autoManage: cpu,
         ownerSat: 60,
       );
 
   // ───────── 観客と1試合の収入 ─────────
 
-  /// チケット価格による需要の変化（高いほど客が減る。4500円前後で入場料収入が最も大きくなる）
-  ///  スタジアムを改修（Lv）すると、高値でも客が減りにくい
-  static double elasticity(int price, {int stadiumLv = 0}) => exp(-(price - basePrice) / (4500.0 * (1 + 0.08 * stadiumLv)));
+  /// 価格による需要の変化：標準の価格より高いほど客が減る（席種ごと）。
+  ///  満席にならない席では、標準の価格のとき、入場料と飲食・グッズの利益（1人 700円）の合計が最も大きくなる
+  static double elasticity(SeatArea a, int price) => exp(-(price - a.base) / (a.base + 700.0));
 
-  /// 1試合の観客数
-  static int attendance(TeamFinance f, {required double winPct, required double gamesBehind, required bool weekend, required String type, int? price, Random? r}) {
-    final p = price ?? f.ticketPrice;
-    var demand = _demandBase * (0.55 + 0.30 * f.popularity / 100 + 0.30 * (winPct - 0.5) + (gamesBehind <= 5 ? 0.05 : 0) + (weekend ? 0.08 : 0));
-    demand *= elasticity(p, stadiumLv: f.fac('stadium'));
+  static final double _appealSum = SeatArea.all.fold(0.0, (s, a) => s + a.share * a.appeal);
+
+  /// ファンの数による観客の増減：平均の球団で 1。NPB の実績（阪神 477万人・4万1644人、平均 185万人・3万1675人）から、ファンが2倍で約 1.23 倍
+  static double fanDemand(TeamFinance f) => pow(f.fans / TeamFinance.avgFans, 0.3).toDouble();
+
+  /// 1試合の席種ごとの観客数。満席であふれた客の半分は、空いているほかの席へ回る
+  static Map<String, int> seats(TeamFinance f, {required double winPct, required double gamesBehind, required bool weekend, required String type, Map<String, int>? prices, Random? r}) {
+    final pr = prices ?? f.seatPrices;
+    var demand = _demandBase * (0.70 * fanDemand(f) + 0.30 * (winPct - 0.5) + (gamesBehind <= 5 ? 0.05 : 0) + (weekend ? 0.08 : 0));
+    demand *= 1 + fanBoost(f.fanMembers);
     if (type == 'OPEN') demand *= 0.55;
     if (type == 'CS' || type == 'JS') demand *= 1.3;
     if (r != null) demand *= 0.94 + r.nextDouble() * 0.12;
-    return demand.round().clamp(3000, f.capacity);
+    final cap = {for (final a in SeatArea.all) a.key: f.capacity * a.share};
+    final out = <String, double>{};
+    var over = 0.0;
+    for (final a in SeatArea.all) {
+      final want = demand * a.share * a.appeal / _appealSum * elasticity(a, pr[a.key] ?? a.base);
+      out[a.key] = min(want, cap[a.key]!);
+      over += want - out[a.key]!;
+    }
+    // あふれた客は、標準より割高でない席ほど選ばれやすい
+    if (over > 0) {
+      final w = {for (final a in SeatArea.all) a.key: (cap[a.key]! - out[a.key]!) * elasticity(a, pr[a.key] ?? a.base)};
+      final sum = w.values.fold(0.0, (x, y) => x + y);
+      if (sum > 0) {
+        for (final k in out.keys.toList()) {
+          out[k] = min(cap[k]!, out[k]! + over * 0.5 * w[k]! / sum);
+        }
+      }
+    }
+    return {for (final e in out.entries) e.key: e.value.round()};
   }
 
-  /// 1試合の収入（入場料・グッズ・放映権）。ポストシーズンは単価・放映権が高い
-  static Map<String, int> gameRevenue(TeamFinance f, int att, String type, {double goodsMult = 1.0}) {
+  static int total(Map<String, int> seats) => seats.values.fold(0, (a, b) => a + b);
+
+  /// 1試合の収入（入場料・グッズ・放映権）と、飲食・グッズの原価（マイナス）。ポストシーズンは単価・放映権が高い
+  static Map<String, int> gameRevenue(TeamFinance f, Map<String, int> seats, String type, {double goodsMult = 1.0}) {
     final post = type == 'CS' || type == 'JS';
     final open = type == 'OPEN';
-    final price = f.ticketPrice * (post ? 1.5 : (open ? 0.6 : 1.0));
+    final k = post ? 1.5 : (open ? 0.6 : 1.0);
+    final gate = SeatArea.all.fold(0.0, (s, a) => s + (seats[a.key] ?? 0) * (f.seatPrices[a.key] ?? a.base) * k);
+    final sales = total(seats) * goodsPerFan * goodsMult / 10000;
     return {
-      '入場料': (att * price / 10000).round(),
-      'グッズ・飲食': (att * goodsPerFan * goodsMult * FacilityEngine.goodsMult(f.fac('stadium')) / 10000).round(),
+      '入場料': (gate / 10000).round(),
+      'グッズ・飲食': sales.round(),
+      '飲食・グッズの原価': -(sales * FacilityEngine.costRate(f.fac('stadium'))).round(),
       '放映権': ((open ? 300 : 1500) * (0.6 + f.popularity / 100) * (post ? 3 : 1)).round(),
     };
   }
 
-  /// 収入が最も大きくなるチケット価格（手腕が低いほど外れる）
-  static int bestPrice(TeamFinance f, int skill, Random r) {
-    var best = basePrice, bestRev = 0.0;
-    for (var p = 2500; p <= FacilityEngine.maxTicket(f.fac('stadium')); p += 250) {
-      final att = attendance(f, winPct: 0.5, gamesBehind: 6, weekend: false, type: 'LEAGUE', price: p);
-      final rev = att * (p + goodsPerFan) / 10000.0;
-      if (rev > bestRev) {
-        bestRev = rev;
-        best = p;
-      }
-    }
-    final err = ((100 - skill) / 100 * 900 * _g(r)).round();
-    return ((best + err) / 250).round() * 250;
+  /// 収入が最も大きくなる席種ごとの価格（手腕が低いほど外れる）
+  static Map<String, int> bestPrices(TeamFinance f, int skill, Random r) {
+    final net = goodsPerFan * (1 - FacilityEngine.costRate(f.fac('stadium')));
+    final demand = _demandBase * 0.70 * fanDemand(f) * (1 + fanBoost(f.fanMembers));
+    return {
+      for (final a in SeatArea.all)
+        a.key: () {
+          var best = a.base, bestRev = 0.0;
+          for (var p = a.minPrice; p <= a.maxPrice; p += 100) {
+            final n = min(f.capacity * a.share, demand * a.share * a.appeal / _appealSum * elasticity(a, p));
+            final rev = n * (p + net);
+            if (rev > bestRev) {
+              bestRev = rev;
+              best = p;
+            }
+          }
+          final err = (100 - skill) / 100 * 0.22 * a.base * _g(r);
+          return (((best + err) / 100).round() * 100).clamp(a.minPrice, a.maxPrice);
+        }(),
+    };
   }
+
+  // ───────── ファンクラブ ─────────
+
+  static const fanPerks = ['控えめ', '標準', '充実'];
+  static const _perkCost = [800, 1800, 3000]; // 会員1人の1年の特典の費用（円）
+  static const _perkJoin = [0.75, 1.0, 1.25]; // 入りたい人の数
+  static const perkFans = [-0.015, 0.0, 0.015]; // 1年のファンの増減
+  static const minFanFee = 1000, maxFanFee = 10000;
+
+  /// 会員が多いほど観客が増える（10万人ごとに +1%、最大 +6%）
+  static double fanBoost(int members) => (members / 10000000).clamp(0.0, 0.06);
+
+  /// 会員数の落ち着く先：ファンの数に比例し、勝率が高いほど多く、会費が高いほど減り、特典が良いほど増える（平均の球団・会費4000円・標準で約10万人）
+  static int fanTarget(TeamFinance f, {double winPct = 0.5}) =>
+      (100000 * f.fans / TeamFinance.avgFans * (1 + (winPct - 0.5)) * exp(-(f.fanFee - 4000) / 2500) * _perkJoin[f.fanPerk]).round().clamp(1000, 600000);
+
+  /// 会員1人の1年の特典の費用（円）
+  static double perkCost(TeamFinance f) => _perkCost[f.fanPerk] * FacilityEngine.makeCost(f.fac('stadium'));
+
+  /// 1か月ぶんの会費の収入と、特典の費用（万円）
+  static (int, int) fanMonthly(TeamFinance f) => ((f.fanMembers * f.fanFee / 12 / 10000).round(), (f.fanMembers * perkCost(f) / 12 / 10000).round());
 
   // ───────── スポンサー ─────────
 
@@ -159,18 +214,28 @@ class FinanceEngine {
     return a.clamp(0.3, 2.2);
   }
 
+  /// 企画の標準の費用（万円）。売上はこの額から決まり、実際の費用は施設で下がる
+  static int planCost(String kind) => switch (kind) { '選手グッズ' => 2000, '記念グッズ' => 3000, _ => 5000 };
+
   /// 企画の費用と、売れ行き（隠し。当たり外れあり）
   static (int, double) planGoods(String kind, double base, TeamFinance f, Random r) {
-    final cost = switch (kind) { '選手グッズ' => 2000, '記念グッズ' => 3000, _ => 5000 };
+    final cost = (planCost(kind) * FacilityEngine.makeCost(f.fac('stadium'))).round();
     final luck = exp(_g(r) * 0.45); // 当たり外れ
     final appeal = (base * (0.7 + f.popularity / 160) * luck).clamp(0.2, 3.0);
     return (cost, appeal);
   }
 
-  /// 企画の売上（費用×売れ行き×1.6）
-  static int goodsRevenue(GoodsProject g) => (g.cost * g.appeal * 1.6).round();
+  /// 企画の売上（標準の費用×売れ行き×1.6）
+  static int goodsRevenue(GoodsProject g) => (planCost(g.kind) * g.appeal * 1.6).round();
 
-  // ───────── 人気・オーナー ─────────
+  // ───────── ファンの数・オーナー ─────────
+
+  /// シーズン中の1か月のファンの増減：勝率6割で +1.2%、4割で −1.2%
+  static double monthlyFans(double winPct) => 0.12 * (winPct - 0.5);
+
+  /// シーズン終了時のファンの増減：順位（1位 +6%〜6位 −6%）・日本一 +5%。離れた分の15%だけ平均へ戻る（同じ順位が続いても、どこかで落ち着く）
+  static double seasonFans(TeamFinance f, {required int rank, required bool champion}) =>
+      const [0.06, 0.03, 0.01, -0.01, -0.03, -0.06][(rank - 1).clamp(0, 5)] + (champion ? 0.05 : 0) - 0.15 * log(f.fans / TeamFinance.avgFans);
 
   /// 期待される順位（年俸総額のリーグ内順位から。2〜5位の間）
   static double expectedRank(int payrollRank, int teams) => (teams + 1) / 2 + (payrollRank - (teams + 1) / 2) * 0.6;
@@ -214,7 +279,7 @@ class FinanceEngine {
     if (prevAtt > 0) {
       final a = ((avgAtt - prevAtt) / 1000).clamp(-6.0, 6.0);
       v += a;
-      notes.add('観客動員（1試合 ${avgAtt}人、前年 ${prevAtt}人）：${a >= 0 ? '+' : ''}${a.round()}');
+      notes.add('観客動員（1試合 $avgAtt人、前年 $prevAtt人）：${a >= 0 ? '+' : ''}${a.round()}');
     }
     final sp = (sponsors - 3) * 1.5;
     v += sp;

@@ -1,4 +1,3 @@
-import '../widgets/chip_grid.dart';
 import 'package:flutter/material.dart';
 import '../widgets/note_box.dart';
 import '../engine/coach_engine.dart';
@@ -11,84 +10,11 @@ import '../utils/app_theme.dart';
 import '../utils/grade_utils.dart';
 import '../utils/salary_utils.dart';
 import '../utils/standings.dart';
-import 'reinforce_screens.dart';
-import 'finance_screens.dart';
-import 'camp_screen.dart';
-import 'records_screen.dart';
-import 'all_teams_tab.dart';
-import 'scorer_tab.dart';
-
-/// 監督室：コーチ・補強・経営・オーナー・面談をまとめる場所
-///  いま使えるのは「コーチ」（1軍・2軍のスタッフ、OB への打診、相性の確認）。ほかは準備中
-class OfficeScreen extends StatefulWidget {
-  final AppState appState;
-  const OfficeScreen({super.key, required this.appState});
-
-  @override
-  State<OfficeScreen> createState() => _OfficeScreenState();
-}
 
 const _ink = Color(0xFF1C1917);
 const _sub = Color(0xFF78716C);
 const _line = Color(0xFFE7E5E4);
 const _bg = Color(0xFFF5F5F4);
-
-class _OfficeScreenState extends State<OfficeScreen> with SingleTickerProviderStateMixin {
-  late final TabController _tab = TabController(length: 9, vsync: this);
-  AppState get app => widget.appState;
-
-  @override
-  void dispose() {
-    _tab.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final team = app.teams.where((t) => t.id == app.myTeamId).firstOrNull ?? app.teams.first;
-    return Scaffold(
-      backgroundColor: _bg,
-      body: SafeArea(
-        child: Column(children: [
-          Container(
-            color: Colors.white,
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('${teamShort(team)}　監督室', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
-              TabGrid(controller: _tab, labels: const ['コーチ', 'キャンプ', '補強', '経営', 'オーナー', '記録', '全球団選手', 'スコアラー', '面談・イベント'], minWidth: 76, padding: const EdgeInsets.symmetric(vertical: 6)),
-            ]),
-          ),
-          Expanded(
-            child: TabBarView(controller: _tab, children: [
-              CoachTab(app: app, team: team, onChanged: () => setState(() {})),
-              CampTab(app: app, team: team, onChanged: () => setState(() {})),
-              ReinforceTab(app: app, team: team, onChanged: () => setState(() {})),
-              FinanceTab(app: app, team: team),
-              OwnerTab(app: app, team: team),
-              RecordsTab(app: app),
-              AllTeamsTab(app: app),
-              ScorerTab(app: app, team: team),
-              _soon('面談・イベント', '選手との面談（信頼・モチベーションが変わる）、チームのイベント', '今後'),
-            ]),
-          ),
-        ]),
-      ),
-    );
-  }
-
-  Widget _soon(String title, String body, String when) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
-            const SizedBox(height: 8),
-            Text(body, textAlign: TextAlign.center, style: const TextStyle(color: _sub, height: 1.6)),
-            const SizedBox(height: 8),
-            Text('準備中（$when）', style: const TextStyle(color: _sub, fontSize: 12)),
-          ]),
-        ),
-      );
-}
 
 /// 能力の表示：分かっていれば「B 68」、分からなければ「C〜A」
 Widget abilityText(Coach c, String key, {double size = 13}) {
@@ -137,6 +63,7 @@ class CoachTab extends StatelessWidget {
             null,
             points: [
               'コーチは練習の効果を変える（**指導力・相性・人望**）',
+              '効果は**12球団の平均との差**で決まる：平均と同じなら×1.0、最大 **×1.2**、空席は **×0.9**',
               '相性は選手とコーチのタイプで決まる：同じタイプ **◎×1.2**、近い **○×1.05**、遠い **××0.9**',
               '雇う前の能力は通算成績から予想した幅だけ。**1シーズン雇うと本当の値**が分かる',
               'コーチの年俸総額 **${formatSalary(total)}**',

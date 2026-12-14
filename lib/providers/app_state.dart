@@ -45,6 +45,7 @@ import '../utils/initial_state_store.dart';
 import '../utils/player_generator.dart' show autoAssignTeam;
 import '../utils/player_traits.dart';
 import '../models/finance.dart';
+import '../models/seat_area.dart';
 import '../engine/finance_engine.dart';
 import '../engine/pitch_catalog.dart';
 import '../utils/grade_utils.dart';
@@ -74,7 +75,6 @@ part 'rules_ops.dart';
 part 'other_ops.dart';
 part 'amateur_ops.dart';
 part 'contract_ops.dart';
-part 'replay_ops.dart';
 part 'number_ops.dart';
 part 'save_ops.dart';
 part 'repair_ops.dart';
@@ -240,6 +240,7 @@ class AppState extends ChangeNotifier {
     c.salary = CoachEngine.isScout(role) ? CoachEngine.scoutSalary(c) : CoachEngine.askingSalary(c, t.id);
     if (!seasonFinished && matches.any((m) => m.isPlayed && _officialTypes.contains(m.matchType))) c.salary = ((c.salary * 1.5) / 10).round() * 10;
     _staffCache.clear();
+    _coachAvgCache.clear();
     _thirdCache.clear();
     updateAndSave();
   }
@@ -250,6 +251,7 @@ class AppState extends ChangeNotifier {
     c.role = null;
     c.seasonsWithTeam = 0;
     _staffCache.clear();
+    _coachAvgCache.clear();
     _thirdCache.clear();
     updateAndSave();
   }
@@ -266,6 +268,7 @@ class AppState extends ChangeNotifier {
     }
     c.role = newRole;
     _staffCache.clear();
+    _coachAvgCache.clear();
     _thirdCache.clear();
     updateAndSave();
   }
@@ -416,11 +419,20 @@ class AppState extends ChangeNotifier {
   /// 練習効果の倍率（コーチの指導力・相性・人望）
   double _coachMult(Team t, Player p, GrowthStat s) {
     final staff = _staffCache[t.id] ??= staffOf(t);
-    if (!p.ikusei) return CoachEngine.practiceMultiplier(p, s, t, staff);
-    final third = _thirdCache[t.id] ??= {for (final r in CoachEngine.roles3G) r: staffListOf(t, r)};
-    final n = _ikuseiCountCache[t.id] ??= t.players.where((x) => x.ikusei).length;
-    return CoachEngine.practiceMultiplier(p, s, t, staff, third: third, ikuseiCount: n);
+    if (!p.ikusei) return CoachEngine.practiceMultiplier(p, s, t, staff, avg: _coachAvg);
+    return CoachEngine.practiceMultiplier(p, s, t, staff, third: _thirdOf(t), ikuseiCount: _ikuseiOf(t), avg: _coachAvg);
   }
+
+  Map<String, List<Coach>> _thirdOf(Team t) => _thirdCache[t.id] ??= {for (final r in CoachEngine.roles3G) r: staffListOf(t, r)};
+  int _ikuseiOf(Team t) => _ikuseiCountCache[t.id] ??= t.players.where((x) => x.ikusei).length;
+
+  /// 12球団のコーチの良さの平均（コーチの倍率はここからの差で決まる）。コーチのキャッシュと一緒に毎日作り直す
+  final Map<String, double> _coachAvgCache = {};
+  double _coachAvg(String level, String group, String key) => _coachAvgCache['$level$group$key'] ??= () {
+        final lt = leagueTeams;
+        if (lt.isEmpty) return 1.0;
+        return lt.fold(0.0, (x, t) => x + CoachEngine.teamQuality(level, group, key, _staffCache[t.id] ??= staffOf(t), level == '3軍' ? _thirdOf(t) : const {}, level == '3軍' ? _ikuseiOf(t) : 0)) / lt.length;
+      }();
   final Map<String, Map<String, List<Coach>>> _thirdCache = {};
   final Map<String, int> _ikuseiCountCache = {};
 
@@ -706,6 +718,7 @@ class AppState extends ChangeNotifier {
   Map<String, String> _moveKv({bool withProspects = true}) => {
         if (withProspects) 'prospects': jsonEncode(prospects.map((p) => p.toJson()).toList()),
         'draftDoneYear': '$draftDoneYear',
+        'leftShare': Player.leftShare.toStringAsFixed(4),
         'activeDraftYear': '$activeDraftYear',
         'prepDraftYear': '$prepDraftYear',
         'scoutLog': jsonEncode(scoutLog),
@@ -967,6 +980,7 @@ class AppState extends ChangeNotifier {
     }
     ConditionEngine.advanceDays(teams, days);
     _staffCache.clear();
+    _coachAvgCache.clear();
     _thirdCache.clear();
     _ikuseiCountCache.clear();
     _campEvents(from, to); // キャンプの開始・終了（人選と費用）
@@ -1125,7 +1139,7 @@ class AppState extends ChangeNotifier {
   /// 年度の切り替え（全日程が終わってシーズンを締めたとき）：全員が1つ歳をとり、プロ年数＋1、今季の成績を0に、新しい日程。
   ///  オフ（ドラフト・FA・契約更改）は新しい年度の出来事になる
   void _rollover() {
-    _requestBackup('${startYear}年度の終わり（年度替わりの前）');
+    _requestBackup('$startYear年度の終わり（年度替わりの前）');
     _newYearCleanup();
     pendingComp = [];
     renewSigned = {};
@@ -1150,6 +1164,8 @@ class AppState extends ChangeNotifier {
     _compactSeasonPending = startYear;
     monthlyMvps = [];
     monthSnap = {};
+    updateLeftShare(); // 今季の投球回から（成績を0にする前に）
+    _decayFacilities(); // 施設の老朽化（毎年 1 Lv）
     startYear += 1;
     GrowthEngine.snapshotYearStart(teams); // 1年の成長の結果を出すため、年度の初めの能力を控える
     resetSeason(keepDate: true);
@@ -1157,7 +1173,35 @@ class AppState extends ChangeNotifier {
     _ensureManagers();
     offAfterSeason = true;
     Player.showOpen = openPeriod;
-    _addNews(['${startYear}年度になりました。全員が1つ歳をとりました']);
+    _addNews(['$startYear年度になりました。全員が1つ歳をとりました']);
+  }
+
+  /// 1軍の選手の成長率の平均（成長の速さをリーグ平均との差で決めるため）。年度替わりと読み込みのときに出す
+  void _updateLeagueRate() {
+    final l = [for (final t in leagueTeams) for (final p in t.players) if (t.roster1G.contains(p.id)) p.growthRate];
+    GrowthEngine.leagueRate = l.isEmpty ? 0 : l.reduce((a, b) => a + b) / l.length;
+  }
+
+  /// 左投手と対戦する割合（ミートの平均の重み）を出し直す：1軍の投球回のうち左投手の分。年度替わりに1回だけ。
+  ///  まだ投げていない（はじめから・開幕前の読み込み）ときは昨季の成績、それもなければ今の先発・1軍の顔ぶれから
+  void updateLeftShare() {
+    double? share(double Function(Player, Team) w) {
+      var l = 0.0, all = 0.0;
+      for (final t in leagueTeams) {
+        for (final p in t.players.where((p) => p.isPitcher)) {
+          final v = w(p, t);
+          all += v;
+          if (p.throws == 'L') l += v;
+        }
+      }
+      return all < 1000 ? null : l / all;
+    }
+
+    Player.leftShare = (share((p, _) => p.seasonStats.inningsPitched.toDouble()) ??
+            share((p, _) => (prevSeasonStats[p.id]?.inningsPitched ?? 0).toDouble()) ??
+            share((p, t) => t.activeRotation.contains(p.id) ? 400.0 : (t.roster1G.contains(p.id) ? 130.0 : 0.0)) ??
+            0.3)
+        .clamp(0.1, 0.6);
   }
 
   /// 全チームの今日のベンチ入り26人を作り直す（先発ローテの自動ベンチ外を反映）
@@ -1509,7 +1553,7 @@ class AppState extends ChangeNotifier {
   /// シリーズの対戦成績（例：4勝2敗）
   String _seriesScore(Series s) {
     final (h, l, d, _) = s.tally(matches);
-    return '${h}勝${l}敗${d > 0 ? '${d}分' : ''}${s.advantage > 0 ? '（アドバンテージ1勝を含む）' : ''}';
+    return '$h勝$l敗${d > 0 ? '$d分' : ''}${s.advantage > 0 ? '（アドバンテージ1勝を含む）' : ''}';
   }
 
   /// 保存した表彰を読む（無ければ null）
@@ -1984,6 +2028,7 @@ class AppState extends ChangeNotifier {
       activeDraftYear = 0;
       prepDraftYear = 0;
       otherWorld = OtherLeagueEngine.generate(currentDate, currentDate.year); // 他リーグも作り直す
+      _otherAlign();
       _otherForceSave = true;
       amWorld = AmateurEngine.generate(amSchoolYear(currentDate), Random(currentDate.year * 17 + 3)); // アマチュア球界も作り直す
       _amForceSave = true;
@@ -2077,6 +2122,7 @@ class AppState extends ChangeNotifier {
     }
     _generateSchedule(keepDate: true);
     if (!keepDate) {
+      updateLeftShare(); // はじめから：新しい顔ぶれで出し直す
       _roundSalaries();
       _ensureProspects();
       _ensureManagers();

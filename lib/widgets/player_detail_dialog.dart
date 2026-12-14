@@ -1,9 +1,8 @@
-﻿import 'dart:math';
+import 'dart:math';
 import '../engine/growth_curve.dart';
 import 'practice_picker.dart';
 import '../models/league_rules.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../models/player.dart';
 import '../models/team.dart';
 import '../engine/growth_engine.dart';
@@ -20,7 +19,7 @@ class PlayerDetailDialog extends StatefulWidget {
   final bool isReadOnly;
   final dynamic team;
   final VoidCallback? onRosterChanged;
-  const PlayerDetailDialog({Key? key, required this.player, required this.appState, this.isReadOnly = false, this.team, this.onRosterChanged}) : super(key: key);
+  const PlayerDetailDialog({super.key, required this.player, required this.appState, this.isReadOnly = false, this.team, this.onRosterChanged});
 
   @override
   State<PlayerDetailDialog> createState() => _PlayerDetailDialogState();
@@ -253,7 +252,7 @@ class _PlayerDetailDialogState extends State<PlayerDetailDialog> {
                 Text('${p.lastName}　${p.firstName}', style: const TextStyle(fontSize: 12, color: Colors.black54)),
                 DropdownButtonFormField<String>(
                   decoration: const InputDecoration(labelText: '登録名の形式'),
-                  value: type,
+                  initialValue: type,
                   items: [for (final t in types) DropdownMenuItem(value: t.$1, child: Text(t.$2))],
                   onChanged: (v) => set(() => type = v ?? type),
                 ),
@@ -278,7 +277,7 @@ class _PlayerDetailDialogState extends State<PlayerDetailDialog> {
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   decoration: const InputDecoration(labelText: 'メインポジション'),
-                  value: pos,
+                  initialValue: pos,
                   items: [for (final x in p.isPitcher ? const ['投手'] : positions) DropdownMenuItem(value: x, child: Text(x))],
                   onChanged: p.isPitcher ? null : (v) => set(() => pos = v ?? pos),
                 ),
@@ -317,7 +316,14 @@ class _PlayerDetailDialogState extends State<PlayerDetailDialog> {
         },
       ),
     );
-    if (ok != true) return;
+    if (ok != true) {
+      custom.dispose();
+      number.dispose();
+      return;
+    }
+    custom.dispose();
+    number.dispose();
+    if (!mounted) return;
     setState(() {});
     widget.appState.updateAndSave();
     if (widget.onRosterChanged != null) widget.onRosterChanged!();
@@ -332,7 +338,7 @@ class _PlayerDetailDialogState extends State<PlayerDetailDialog> {
                       OutlinedButton(
                         onPressed: () async {
                           final v = await showPracticePicker(context, p);
-                          if (v == null) return;
+                          if (v == null || !mounted) return;
                           setState(() => p.practiceInstruction = v);
                           if (widget.onRosterChanged != null) widget.onRosterChanged!();
                         },
@@ -362,9 +368,9 @@ class _PlayerDetailDialogState extends State<PlayerDetailDialog> {
                                 ],
                               ),
                             );
-                            if (ok != true || !context.mounted) return;
+                            if (ok != true || !mounted) return;
                             final st = widget.appState;
-                            final String? err = st is AppState ? st.promoteIkusei(p) : st.promoteIkusei(p);
+                            final String? err = (st as AppState).promoteIkusei(p);
                             if (err != null) {
                               await showDialog<void>(
                                 context: context,
@@ -376,13 +382,12 @@ class _PlayerDetailDialogState extends State<PlayerDetailDialog> {
                               );
                               return;
                             }
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                                content: Text(p.numberPending
-                                    ? '${p.registeredName}を支配下登録しました（仮背番号${p.uniformText}・開幕前日に決定）'
-                                    : '${p.registeredName}を支配下登録しました（背番号${p.uniformText}・1か月以内は変更可）'),
-                              ));
-                            }
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                              content: Text(p.numberPending
+                                  ? '${p.registeredName}を支配下登録しました（仮背番号${p.uniformText}・開幕前日に決定）'
+                                  : '${p.registeredName}を支配下登録しました（背番号${p.uniformText}・1か月以内は変更可）'),
+                            ));
                             setState(() {});
                             if (widget.onRosterChanged != null) widget.onRosterChanged!();
                           },
@@ -469,7 +474,7 @@ class _PlayerDetailDialogState extends State<PlayerDetailDialog> {
               Expanded(
                 child: DropdownButtonFormField<String>(
                   decoration: const InputDecoration(labelText: '表示名パターン'),
-                  value: p.nameType,
+                  initialValue: p.nameType,
                   dropdownColor: Colors.white,
                   items: const [
                     DropdownMenuItem(value: 'A', child: Text('A: 姓 名')),
@@ -515,7 +520,7 @@ class _PlayerDetailDialogState extends State<PlayerDetailDialog> {
                   ignoring: widget.isReadOnly,
                   child: DropdownButtonFormField<String>(
                     decoration: const InputDecoration(labelText: 'メインポジション'),
-                    value: p.isPitcher ? '投手' : p.mainPosition,
+                    initialValue: p.isPitcher ? '投手' : p.mainPosition,
                     dropdownColor: Colors.white,
                     items: (p.isPitcher ? ['投手'] : ['捕手', '一塁手', '二塁手', '三塁手', '遊撃手', '左翼手', '中堅手', '右翼手'])
                         .map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
@@ -529,7 +534,7 @@ class _PlayerDetailDialogState extends State<PlayerDetailDialog> {
                   ignoring: widget.isReadOnly,
                   child: DropdownButtonFormField<String>(
                     decoration: const InputDecoration(labelText: '国籍'),
-                    value: p.nationality,
+                    initialValue: p.nationality,
                     dropdownColor: Colors.white,
                     items: ['日本', '海外'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
                     onChanged: (val) => setState(() => p.nationality = val!),
@@ -546,7 +551,7 @@ class _PlayerDetailDialogState extends State<PlayerDetailDialog> {
                   ignoring: widget.isReadOnly,
                   child: DropdownButtonFormField<String>(
                     decoration: const InputDecoration(labelText: '来歴'),
-                    value: p.draftType,
+                    initialValue: p.draftType,
                     dropdownColor: Colors.white,
                     items: const [
                       DropdownMenuItem(value: 'A', child: Text('A: 高卒')),
@@ -585,7 +590,7 @@ class _PlayerDetailDialogState extends State<PlayerDetailDialog> {
               Expanded(
                 child: DropdownButtonFormField<String>(
                   decoration: const InputDecoration(labelText: '投 / 打'),
-                  value: '${p.throws}/${p.bats}',
+                  initialValue: '${p.throws}/${p.bats}',
                   dropdownColor: Colors.white,
                   items: ['R/R', 'R/L', 'R/S', 'L/L', 'L/R', 'L/S'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
                   onChanged: (val) {
@@ -736,7 +741,7 @@ class _PlayerDetailDialogState extends State<PlayerDetailDialog> {
           const SizedBox(height: 6),
           // 外側: 最大値（能力）、内側: 現在値の割合
           Stack(children: [
-            LinearProgressIndicator(value: rank / 100, backgroundColor: Colors.grey.shade200, color: gradeColor.withOpacity(0.25), minHeight: 5),
+            LinearProgressIndicator(value: rank / 100, backgroundColor: Colors.grey.shade200, color: gradeColor.withValues(alpha: 0.25), minHeight: 5),
             FractionallySizedBox(
               widthFactor: rank / 100,
               child: LinearProgressIndicator(value: ratio, backgroundColor: Colors.transparent, color: ratio < 0.3 ? Colors.redAccent : (ratio < 0.5 ? Colors.orange : gradeColor), minHeight: 5),
@@ -850,7 +855,7 @@ class _PlayerDetailDialogState extends State<PlayerDetailDialog> {
               children: [
                 _buildPitchVectorChart(totalRatio),
                 const SizedBox(height: 16),
-                ...p.pitches.map((pitch) => _buildPitchCard(pitch)).toList(),
+                ...p.pitches.map((pitch) => _buildPitchCard(pitch)),
                 const SizedBox(height: 16),
                 if (!widget.isReadOnly)
                   ElevatedButton.icon(
@@ -894,7 +899,7 @@ class _PlayerDetailDialogState extends State<PlayerDetailDialog> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const Text('投球割合合計:', style: TextStyle(color: Colors.black)),
-                Text('${totalRatio}%', style: TextStyle(color: totalRatio == 100 ? Colors.green : (totalRatio > 100 ? Colors.red : Colors.orange), fontWeight: FontWeight.bold)),
+                Text('$totalRatio%', style: TextStyle(color: totalRatio == 100 ? Colors.green : (totalRatio > 100 ? Colors.red : Colors.orange), fontWeight: FontWeight.bold)),
               ],
             ),
             const SizedBox(height: 4),
@@ -918,7 +923,7 @@ class _PlayerDetailDialogState extends State<PlayerDetailDialog> {
         borderRadius: BorderRadius.circular(8),
         border: Border(left: BorderSide(color: _getPitchColor(pitch.angle), width: 4)),
         boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 4, offset: const Offset(0, 2))
+          BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 4, offset: const Offset(0, 2))
         ]
       ),
       child: Padding(
@@ -1223,7 +1228,7 @@ class _PlayerDetailDialogState extends State<PlayerDetailDialog> {
                     width: 70,
                     child: DropdownButtonFormField<int>(
                       isExpanded: true,
-                      value: p.trajectory,
+                      initialValue: p.trajectory,
                       dropdownColor: Colors.white,
                       style: const TextStyle(color: Colors.black87, fontSize: 16, fontWeight: FontWeight.bold),
                       decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 6, horizontal: 8)),

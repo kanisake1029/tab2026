@@ -36,7 +36,7 @@ class _FacePainter extends CustomPainter {
     final c = Offset(s / 2, s / 2);
     final r = s / 2;
     canvas.drawCircle(c, r, Paint()..color = ConditionFace.colors[level]!);
-    canvas.drawCircle(c, r - 0.5, Paint()..color = Colors.black.withOpacity(0.35)..style = PaintingStyle.stroke..strokeWidth = max(1.0, s * 0.05));
+    canvas.drawCircle(c, r - 0.5, Paint()..color = Colors.black.withValues(alpha: 0.35)..style = PaintingStyle.stroke..strokeWidth = max(1.0, s * 0.05));
     final ink = Paint()
       ..color = const Color(0xFF1F2937)
       ..style = PaintingStyle.stroke

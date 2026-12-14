@@ -63,8 +63,10 @@ List<TeamRecord> computeStandings(List<Team> teams, List<Match> matches, String 
   };
   final sorted = matches.where((m) => _matchKind(m, kind)).toList()..sort((a, b) => a.date.compareTo(b.date));
   for (final m in sorted) {
-    for (final id in [m.homeTeamId, m.awayTeamId]) {
-      recs[id]?.scheduled++;
+    if (!m.cancelled) {
+      for (final id in [m.homeTeamId, m.awayTeamId]) {
+        recs[id]?.scheduled++;
+      }
     }
     if (m.homeScore == null || m.awayScore == null) continue;
     final h = recs[m.homeTeamId], a = recs[m.awayTeamId];
@@ -207,7 +209,8 @@ int? magicNumber(List<TeamRecord> recs) {
 
 /// 順位表の「差」の欄：首位はマジック（M12）か「優勝」、優勝の可能性が無くなった球団は「×」を付ける
 String gamesBehindLabel(List<TeamRecord> recs, TeamRecord r, {bool official = true}) {
-  if (!official || recs.isEmpty) return gamesBehind(recs.first, r);
+  if (recs.isEmpty) return '-';
+  if (!official) return gamesBehind(recs.first, r);
   final top = recs.first;
   if (identical(top, r)) {
     final m = magicNumber(recs);

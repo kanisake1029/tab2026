@@ -35,7 +35,7 @@ class OffseasonNews {
 
   static List<FanComment> _fans(Random r, List<String> lines, String crowd) {
     final l = [...lines]..shuffle(r);
-    final names = ['名無しの${crowd}ファン', '現地組', 'ライトスタンドの民', '野球好きの会社員', 'オフも野球の話がしたい'];
+    final names = ['名無しの$crowdファン', '現地組', 'ライトスタンドの民', '野球好きの会社員', 'オフも野球の話がしたい'];
     return [
       for (final x in l.take(5 + r.nextInt(3))) FanComment(names[r.nextInt(names.length)], x, 5 + r.nextInt(250), '${1 + r.nextInt(58)}分前', !x.contains('いらん') && !x.contains('無理')),
     ]..sort((a, b) => b.likes.compareTo(a.likes));

@@ -264,7 +264,7 @@ class AwardsEngine {
     Map<String, dynamic> vote(String key, List<(Player, Team)> pool, double Function(Player) score, {double sigma = 8.5, String? prevId, int pick = 1, Map<String, dynamic>? prevBlock}) {
       if (pool.isEmpty) return {'winners': [], 'ranking': []};
       final votes = <String, int>{};
-      final prevIds = <String>{if (prevId != null) prevId};
+      final prevIds = <String>{?prevId};
       final base = {for (final (p, t) in pool) p.id: score(p) + teamBonus(t)};
       double gauss() {
         final u1 = (1.0 - rnd.nextDouble()).clamp(1e-9, 1.0);
@@ -399,16 +399,18 @@ class AwardsEngine {
       final ws = [for (final (p, t) in list) if (v(p.farmStats) == best) _who(p, t)];
       farmTitles.add({'title': title, 'value': fmt(best), 'winners': ws});
     }
+    final farmHitters = members.where((e) => !e.$1.isPitcher && e.$1.farmStats.plateAppearances > 0).toList();
+    final farmPitchers = members.where((e) => e.$1.isPitcher && e.$1.farmStats.games > 0).toList();
     final fPa = max(1, (g * 2.0).floor());
     final fOuts = max(3, (g * 2.0).floor() * 3);
-    farmLeader('2軍首位打者', hitters.where((e) => e.$1.farmStats.plateAppearances >= fPa && e.$1.farmStats.atBats > 0).toList(), (s) => s.battingAverage, (v) => _rate(v.toDouble()));
-    farmLeader('2軍本塁打王', hitters, (s) => s.homeRuns, (v) => '$v本');
-    farmLeader('2軍打点王', hitters, (s) => s.rbi, (v) => '$v打点');
-    farmLeader('2軍盗塁王', hitters, (s) => s.stolenBases, (v) => '$v盗塁');
-    farmLeader('2軍最優秀防御率', pitchers.where((e) => e.$1.farmStats.inningsPitched >= fOuts).toList(), (s) => s.era, (v) => v.toDouble().toStringAsFixed(2), asc: true);
-    farmLeader('2軍最多勝', pitchers, (s) => s.wins, (v) => '$v勝');
-    farmLeader('2軍最多奪三振', pitchers, (s) => s.pitcherStrikeouts, (v) => '$v奪三振');
-    farmLeader('2軍最多セーブ', pitchers, (s) => s.saves, (v) => '$vセーブ');
+    farmLeader('2軍首位打者', farmHitters.where((e) => e.$1.farmStats.plateAppearances >= fPa && e.$1.farmStats.atBats > 0).toList(), (s) => s.battingAverage, (v) => _rate(v.toDouble()));
+    farmLeader('2軍本塁打王', farmHitters, (s) => s.homeRuns, (v) => '$v本');
+    farmLeader('2軍打点王', farmHitters, (s) => s.rbi, (v) => '$v打点');
+    farmLeader('2軍盗塁王', farmHitters, (s) => s.stolenBases, (v) => '$v盗塁');
+    farmLeader('2軍最優秀防御率', farmPitchers.where((e) => e.$1.farmStats.inningsPitched >= fOuts).toList(), (s) => s.era, (v) => v.toDouble().toStringAsFixed(2), asc: true);
+    farmLeader('2軍最多勝', farmPitchers, (s) => s.wins, (v) => '$v勝');
+    farmLeader('2軍最多奪三振', farmPitchers, (s) => s.pitcherStrikeouts, (v) => '$v奪三振');
+    farmLeader('2軍最多セーブ', farmPitchers, (s) => s.saves, (v) => '$vセーブ');
 
     return {
       'pennant': ranks.entries.firstWhere((e) => e.value == 1).key,

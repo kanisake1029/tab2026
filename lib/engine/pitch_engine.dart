@@ -53,17 +53,20 @@ class PitchKind {
 
   /// 狙い（ゾーン座標）に投げる。speedKmh：実際の球速、spinScale：回転の強さ（疲れると落ちる）、sigma：制球のばらつき（ゾーン座標）
   ///  投手は「いつもの回転」のつもりで狙い、リリースの向きが制球の分だけぶれる
-  PitchShot throwAt(double tx, double tz, {required double speedKmh, double spinScale = 1, required double sigma, double? sigmaRad, required double Function() gauss}) {
+  PitchShot throwAt(double tx, double tz, {required double speedKmh, double spinScale = 1, double aimSpin = 1, required double sigma, double? sigmaRad, required double Function() gauss}) {
     final wx = Zone.worldX(tx), wz = Zone.worldZ(tz);
     final dv = speedKmh / 3.6 - vRef, ds = spinScale - 1;
     // 狙い：球速の違いは織り込み、回転は「いつもどおり」と思って向きを決める
-    final ex = wx - cRef.x - jx[2] * dv, ez = wz - cRef.z - jz[2] * dv;
+    // aimSpin：投手が分かっている回転の強さ（球威）。それは織り込んで狙う。疲れ・その球のばらつき（spinScale との差）だけが狙いからずれる
+    final da = aimSpin - 1;
+    final ex = wx - cRef.x - jx[2] * dv - jx[3] * da, ez = wz - cRef.z - jz[2] * dv - jz[3] * da;
     final det = jx[0] * jz[1] - jx[1] * jz[0];
-    final dy = (jz[1] * ex - jx[1] * ez) / det, dp = (-jz[0] * ex + jx[0] * ez) / det;
+    final dy = det.abs() < 1e-12 ? 0.0 : (jz[1] * ex - jx[1] * ez) / det;
+    final dp = det.abs() < 1e-12 ? 0.0 : (-jz[0] * ex + jx[0] * ez) / det;
     // 制球：リリースの向きのぶれ（到達点で σ×ゾーンの半幅・半高になる大きさ）
     // sigmaRad（仕様書 6.2：放出角のガウス誤差）があればそれを使う
-    final ey = sigmaRad != null ? gauss() * sigmaRad : gauss() * sigma * Zone.halfW / jx[0].abs();
-    final ep = sigmaRad != null ? gauss() * sigmaRad : gauss() * sigma * Zone.halfH / jz[1].abs();
+    final ey = sigmaRad != null ? gauss() * sigmaRad : (jx[0].abs() < 1e-12 ? 0.0 : gauss() * sigma * Zone.halfW / jx[0].abs());
+    final ep = sigmaRad != null ? gauss() * sigmaRad : (jz[1].abs() < 1e-12 ? 0.0 : gauss() * sigma * Zone.halfH / jz[1].abs());
     final ay = dy + ey, ap = dp + ep;
     final cx = cRef.x + jx[0] * ay + jx[1] * ap + jx[2] * dv + jx[3] * ds;
     final cz = cRef.z + jz[0] * ay + jz[1] * ap + jz[2] * dv + jz[3] * ds;
@@ -108,6 +111,7 @@ class PitcherPhysics {
     final lefty = p.throws == 'L';
     final n = PitchMotion(body, p.form, armAngleDeg: p.spinAxis, lefty: lefty, velocity: p.velocity).release;
     final qm = PitchMotion(body, p.form, armAngleDeg: p.spinAxis, lefty: lefty, velocity: p.velocity, quick: true);
+    if (_cache.length >= 2000) _cache.remove(_cache.keys.first);
     return _cache[p.id] = PitcherPhysics._(sig, p, n, qm.release)..quickRelease = qm.ph.br - qm.ph.liftStart + 0.05;
   }
 

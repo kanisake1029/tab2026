@@ -216,7 +216,7 @@ class Commentator {
         if (e.contact == 'ライナー') return ('$dir前へ鋭いライナー、ヒット', true);
         return ('$dir前にポトリと落ちるヒット', true);
       case '併殺':
-        return ('${f.isEmpty ? '' : '$f'}ゴロ、${_p(['ダブルプレー！', 'ゲッツー！'])}', false);
+        return ('${f.isEmpty ? '' : f}ゴロ、${_p(['ダブルプレー！', 'ゲッツー！'])}', false);
       case '野選':
         return ('フィルダースチョイス、オールセーフ', true);
     }

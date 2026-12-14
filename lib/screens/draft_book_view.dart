@@ -41,7 +41,7 @@ class _DraftBookViewState extends State<DraftBookView> {
     }
     final y = _year != null && years.contains(_year) ? _year! : years.first;
     final all = app.draftBook[y]!;
-    final teamIds = <String>[for (final e in all) e['team'] as String].toSet().toList();
+    final teamIds = <String>{for (final e in all) e['team'] as String}.toList();
     final teams = [for (final t in app.teams) if (teamIds.contains(t.id)) t];
     final list = all.where((e) => _team.isEmpty || e['team'] == _team).toList();
     // 球団ごと（自球団を先頭）に、順位の順で

@@ -244,8 +244,7 @@ extension MatchManagement on MatchSimulator {
     if (cur.twoWay) return; // 二刀流で起用している選手には代打を出さない
     if (pos == '捕' && !bench.any((b) => b.mainPosition == '捕手')) return; // 控え捕手がいなければ捕手には代打を出さない
     double bat(Player b) {
-      final hand = b.bats == 'S' ? 0 : (b.bats == opp.throws ? -6 : 3); // 同じ利き同士は打ちにくい
-      return (b.contactLeft + b.contactRight) / 4 + b.power * 0.5 + hand;
+      return b.contactVs(opp) * 0.5 + b.power * 0.5; // 左右の相性は、その投手の利き腕に対するミートで決まる
     }
     final best = (List.of(bench)..sort((a, b) => bat(b).compareTo(bat(a)))).first;
     final margin = 10 - (MatchSimulator.cpuSkill(team.id) - 50) * 0.08; // 判断力の高い監督ほど、小さな差でも代打を出す

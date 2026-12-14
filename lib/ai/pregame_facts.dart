@@ -65,7 +65,7 @@ class AiPregame {
           if (x != r.results.last) break;
           streak++;
         }
-        b.writeln('${_short(t)}：${leagueLabel(t.league)}${i + 1}位 ${r.w}勝${r.l}敗${r.d}分${i > 0 ? '（首位と${gb.toStringAsFixed(1).replaceAll('.0', '')}ゲーム差）' : ''}　直近10試合${last10.where((x) => x == 'W').length}勝${last10.where((x) => x == 'L').length}敗${r.results.isNotEmpty && streak >= 2 ? '　${streak}連${r.results.last == 'W' ? '勝' : (r.results.last == 'L' ? '敗' : '分')}中' : ''}');
+        b.writeln('${_short(t)}：${leagueLabel(t.league)}${i + 1}位 ${r.w}勝${r.l}敗${r.d}分${i > 0 ? '（首位と${gb.toStringAsFixed(1).replaceAll('.0', '')}ゲーム差）' : ''}　直近10試合${last10.where((x) => x == 'W').length}勝${last10.where((x) => x == 'L').length}敗${r.results.isNotEmpty && streak >= 2 ? '　$streak連${r.results.last == 'W' ? '勝' : (r.results.last == 'L' ? '敗' : '分')}中' : ''}');
       }
     }
   }
@@ -156,9 +156,7 @@ class AiPregame {
         for (final x in played) {
           final l = _line(x, t, p, pitcher: false);
           if (l == null) continue;
-          if (lastGame == null) {
-            lastGame = '${x.date.month}/${x.date.day} ${l['ab']}打数${l['h']}安打${(l['hr'] ?? 0) > 0 ? ' ${l['hr']}本塁打' : ''}${(l['rbi'] ?? 0) > 0 ? ' ${l['rbi']}打点' : ''}';
-          }
+          lastGame ??= '${x.date.month}/${x.date.day} ${l['ab']}打数${l['h']}安打${(l['hr'] ?? 0) > 0 ? ' ${l['hr']}本塁打' : ''}${(l['rbi'] ?? 0) > 0 ? ' ${l['rbi']}打点' : ''}';
           if (g < 5) {
             ab += (l['ab'] ?? 0) as int;
             h += (l['h'] ?? 0) as int;

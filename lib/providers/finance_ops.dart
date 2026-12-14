@@ -62,6 +62,7 @@ extension FinanceOps on AppState {
     for (final t in teams) {
       final had = finances.containsKey(t.id);
       final f = finOf(t);
+      if (f.fanMembers < 0) f.fanMembers = FinanceEngine.fanTarget(f);
       if (had) continue;
       // 最初から地元のスポンサーが3社ついている
       f.sponsors.addAll(FinanceEngine.offers(startYear - 1, Random(t.id.hashCode ^ 7), counts: const {'地方企業': 3}));
@@ -101,11 +102,12 @@ extension FinanceOps on AppState {
     final g = rec == null ? 0 : rec.w + rec.l;
     final wp = g < 10 ? 0.5 : rec!.w / g;
     final gb = rec == null || idx == 0 ? 0.0 : ((st.first.w - rec.w) + (rec.l - st.first.l)) / 2;
-    var att = FinanceEngine.attendance(f, winPct: wp, gamesBehind: gb, weekend: m.date.weekday >= 6, type: m.matchType, r: Random(m.date.millisecondsSinceEpoch ^ home.id.hashCode));
+    var seats = FinanceEngine.seats(f, winPct: wp, gamesBehind: gb, weekend: m.date.weekday >= 6, type: m.matchType, r: Random(m.date.millisecondsSinceEpoch ^ home.id.hashCode));
     // 小雨の中の試合（屋外）は観客が 15% 減る
-    if (weatherOf(m)?.wetPlay ?? false) att = (att * 0.85).round();
+    if (weatherOf(m)?.wetPlay ?? false) seats = seats.map((k, v) => MapEntry(k, (v * 0.85).round()));
+    final att = FinanceEngine.total(seats);
     final eff = FinanceEngine.efficiency(consultantOf(f)?.skill ?? 50);
-    FinanceEngine.gameRevenue(f, att, m.matchType, goodsMult: eff).forEach((k, v) => f.add(k, v));
+    FinanceEngine.gameRevenue(f, seats, m.matchType, goodsMult: eff).forEach((k, v) => f.add(k, v));
     if (m.matchType != 'OPEN') {
       f.homeGames++;
       f.attendance += att;
@@ -137,13 +139,23 @@ extension FinanceOps on AppState {
       final up = FacilityEngine.upkeep(f.facilities);
       if (up > 0) f.add('施設維持費', -(up / 12).round());
 
-      // 人気（シーズン中は勝率で動く）
+      // ファンクラブ：会費は月割り。会員数は、人気・勝率・会費・特典で決まる数へ毎月 2 割ずつ近づく
       final st = computeStandings(teams, matches, t.league, StandingsKind.official);
       final idx = st.indexWhere((x) => x.team.id == t.id);
+      final fg = idx < 0 ? 0 : st[idx].w + st[idx].l;
+      final target = FinanceEngine.fanTarget(f, winPct: fg < 10 ? 0.5 : st[idx].w / fg);
+      f.fanMembers = f.fanMembers < 0 ? target : (f.fanMembers + (target - f.fanMembers) * 0.2).round();
+      final (fee, perk) = FinanceEngine.fanMonthly(f);
+      f.add('ファンクラブ会費', fee);
+      f.add('ファンクラブ特典', -perk);
+
+      f.growFans(FinanceEngine.perkFans[f.fanPerk] / 12);
+
+      // ファンの数（シーズン中は勝率で動く）
       if (inSeason && idx >= 0) {
         final rec = st[idx];
         final g = rec.w + rec.l;
-        if (g >= 10) f.popularity = (f.popularity + ((rec.w / g - 0.5) * 6).round() + ((50 - f.popularity) * 0.05).round()).clamp(5, 100);
+        if (g >= 10) f.growFans(FinanceEngine.monthlyFans(rec.w / g));
         // オーナー満足度（毎月）：期待される順位との差と、収支
         if (t.id == myTeamId && d.month <= 9 && g >= 10) {
           final exp = FinanceEngine.expectedRank(payrollRank(t), st.length);
@@ -154,7 +166,7 @@ extension FinanceOps on AppState {
       // おまかせ（コンサルタント）：チケット価格を見直し、余裕があればグッズを企画
       if (f.autoManage && c != null) {
         final r = Random(d.millisecondsSinceEpoch ^ t.id.hashCode);
-        f.ticketPrice = FinanceEngine.bestPrice(f, c.skill, r).clamp(2500, FacilityEngine.maxTicket(f.fac('stadium')));
+        f.seatPrices = FinanceEngine.bestPrices(f, c.skill, r);
         if (f.funds > 50000 && f.goods.where((g) => !g.done).isEmpty && d.month >= 3 && d.month <= 9) {
           final star = (List.of(t.players)..sort((a, b) => FinanceEngine.playerAppeal(b).compareTo(FinanceEngine.playerAppeal(a)))).first;
           _launchGoods(t, '選手グッズ', star, r, skill: c.skill);
@@ -172,7 +184,7 @@ extension FinanceOps on AppState {
         g.done = true;
         g.revenue = FinanceEngine.goodsRevenue(g);
         f.add('グッズ企画', g.revenue);
-        if (g.appeal >= 1.3) f.popularity = (f.popularity + 2).clamp(0, 100);
+        if (g.appeal >= 1.3) f.growFans(0.005);
         if (t.id == myTeamId) {
           final hit = g.revenue >= g.cost * 1.5 ? '大ヒット！' : (g.revenue >= g.cost ? '好調' : '売れ残り');
           _addNews(['グッズ「${g.label}」の販売が終了：売上 ${formatSalary(g.revenue)}（費用 ${formatSalary(g.cost)}）$hit']);
@@ -193,7 +205,7 @@ extension FinanceOps on AppState {
     f.goods.add(GoodsProject(
       id: 'G${currentDate.millisecondsSinceEpoch}_${r.nextInt(9999)}',
       kind: kind,
-      label: kind == '選手グッズ' && p != null ? '${p.registeredName} グッズ' : (kind == '記念グッズ' ? '${startYear}年 記念グッズ' : '限定ユニフォーム'),
+      label: kind == '選手グッズ' && p != null ? '${p.registeredName} グッズ' : (kind == '記念グッズ' ? '$startYear年 記念グッズ' : '限定ユニフォーム'),
       cost: cost,
       endDate: _dateKey(end),
       appeal: appeal,
@@ -203,12 +215,31 @@ extension FinanceOps on AppState {
 
   // ───────── 自球団の操作 ─────────
 
-  String? setTicketPrice(int price) {
+  /// 席種のチケット価格（円）
+  String? setSeatPrice(String key, int price) {
     final f = myFin;
     if (f == null) return '球団が選ばれていません';
-    f.ticketPrice = price.clamp(2500, FacilityEngine.maxTicket(f.fac('stadium')));
+    final a = SeatArea.byKey(key);
+    f.seatPrices[key] = price.clamp(a.minPrice, a.maxPrice);
     updateAndSave();
     return null;
+  }
+
+  /// 全席を標準の価格に戻す
+  void resetSeatPrices() {
+    final f = myFin;
+    if (f == null) return;
+    f.seatPrices = SeatArea.scaled(1);
+    updateAndSave();
+  }
+
+  /// ファンクラブの年会費（円）と特典
+  void setFanClub({int? fee, int? perk}) {
+    final f = myFin;
+    if (f == null) return;
+    if (fee != null) f.fanFee = fee.clamp(FinanceEngine.minFanFee, FinanceEngine.maxFanFee);
+    if (perk != null) f.fanPerk = perk.clamp(0, FinanceEngine.fanPerks.length - 1);
+    updateAndSave();
   }
 
   String? launchGoods(String kind, Player? p) {
@@ -216,8 +247,7 @@ extension FinanceOps on AppState {
     if (t == null) return '球団が選ばれていません';
     final f = finOf(t);
     if (f.goods.where((g) => !g.done).length >= 3) return '同時に進められる企画は3つまでです';
-    final cost = switch (kind) { '選手グッズ' => 2000, '記念グッズ' => 3000, _ => 5000 };
-    if (f.funds < cost) return '資金が足りません';
+    if (f.funds < (FinanceEngine.planCost(kind) * FacilityEngine.makeCost(f.fac('stadium'))).round()) return '資金が足りません';
     _launchGoods(t, kind, p, Random(DateTime.now().microsecondsSinceEpoch), skill: consultantOf(f)?.skill ?? 50);
     updateAndSave();
     return null;
@@ -256,6 +286,7 @@ extension FinanceOps on AppState {
     if (sponsorSlotsUsed(f) >= FinanceEngine.maxSponsors) return 'スポンサーは${FinanceEngine.maxSponsors}社までです（来季の分）';
     if (f.popularity < s.minPopularity) return '人気が条件（${s.minPopularity}）に届かず、更新を断られました';
     final i = f.sponsors.indexOf(s);
+    if (i < 0) return '対象のスポンサーが見つかりません';
     final n = s.renewed(amount: FinanceEngine.renewAmount(s, f.popularity), years: 1 + years);
     f.sponsors[i] = n;
     _addNews(['${s.name}とのスポンサー契約を更新しました（年${formatSalary(n.amount)}・$years年）']);
@@ -356,10 +387,7 @@ extension FinanceOps on AppState {
       for (final s in f.sponsors) {
         if (FinanceEngine.conditionMet(s, rank: rank, avgAttendance: f.avgAttendance)) f.add('スポンサー', s.bonus);
       }
-      // 人気：優勝・日本一で上がり、最下位で下がる。少しずつ50に戻る
-      var pop = f.popularity + (t.id == champ ? 8 : 0) + (pennants.contains(t.id) ? 5 : 0) - (rank == 6 ? 3 : 0);
-      pop = (pop + (50 - pop) * 0.1).round();
-      f.popularity = pop.clamp(5, 100);
+      f.growFans(FinanceEngine.seasonFans(f, rank: rank, champion: t.id == champ));
       if (t.id == myTeamId) {
         final lgSize = teams.where((x) => x.league == t.league).length;
         final prev = f.satHistory.isEmpty ? null : prevRankOf(t);
@@ -392,6 +420,7 @@ extension FinanceOps on AppState {
       f.lastSeason = Map.of(f.season);
       f.season = {};
       f.lastAttendance = f.avgAttendance;
+      f.lastFans = f.fans;
       f.homeGames = 0;
       f.attendance = 0;
     }

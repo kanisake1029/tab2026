@@ -22,7 +22,7 @@ void main() {
       final sum = PlayerStats();
       for (final y in e.value) { sum.add(y.stats); }
       expect(sum.homeRuns, p.career.homeRuns, reason: p.registeredName);
-      expect(sum.wins, p.career.wins);
+      expect(sum.wins, p.career.wins, reason: '${p.id} ${p.registeredName} nat=${p.nationality} pro=${p.proYears} ys=${e.value.length}');
       expect(sum.games, greaterThanOrEqualTo(p.career.games));
       expect(e.value.length, p.proYears - 1, reason: '${p.registeredName} ${p.proYears}');
     }

@@ -1,9 +1,12 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import '../widgets/note_box.dart';
+import '../widgets/seat_map.dart';
 import '../engine/facility_engine.dart';
 import '../engine/finance_engine.dart';
 import '../models/finance.dart';
 import '../models/player.dart';
+import '../models/seat_area.dart';
 import '../models/team.dart';
 import '../providers/app_state.dart';
 import '../utils/salary_utils.dart';
@@ -25,7 +28,7 @@ Widget _box(String title, List<Widget> children, {Widget? action}) => Container(
       child: Material(
         type: MaterialType.transparency, // 中のスイッチの押した波紋を見せる
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [Expanded(child: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900))), if (action != null) action]),
+        Row(children: [Expanded(child: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900))), ?action]),
         const SizedBox(height: 6),
         ...children,
       ]),
@@ -54,7 +57,9 @@ class FinanceTab extends StatefulWidget {
 class _FinanceTabState extends State<FinanceTab> {
   String _tier = '全て'; // スポンサー候補の絞り込み
   AppState get app => widget.app;
-  double? _price;
+  double? _price; // 動かしている途中の価格（選んでいる席種）
+  String _seat = 'a'; // 図で選んでいる席種
+  double? _fee; // 動かしている途中の年会費
 
   @override
   Widget build(BuildContext context) {
@@ -63,14 +68,15 @@ class _FinanceTabState extends State<FinanceTab> {
     final payroll = app.payrollOf(widget.team);
     final income = f.season.entries.where((e) => e.value > 0).toList()..sort((a, b) => b.value.compareTo(a.value));
     final cost = f.season.entries.where((e) => e.value < 0).toList()..sort((a, b) => a.value.compareTo(b.value));
-    final price = _price ?? f.ticketPrice.toDouble();
-    final estAtt = FinanceEngine.attendance(f, winPct: 0.5, gamesBehind: 6, weekend: false, type: 'LEAGUE', price: price.round());
     return ListView(padding: const EdgeInsets.fromLTRB(10, 10, 10, 24), children: [
       _box('資金と今季の収支', [
         _kv('球団の資金', oku(f.funds), color: f.funds < 0 ? _red : _ink),
         _kv('今季の収支（シーズン終了までの累計）', '${f.seasonProfit >= 0 ? '+' : ''}${oku(f.seasonProfit)}', color: f.seasonProfit >= 0 ? _green : _red),
         _kv('前年の収支', f.lastSeason.isEmpty ? '−' : oku(f.lastSeason.values.fold(0, (a, b) => a + b))),
-        _kv('人気', '${f.popularity} / 100'),
+        _kv('ファンの数', '${_man(f.fans.round())}（リーグ${_fanRank()}位）'),
+        if (f.lastFans > 0) _kv('　去年の終わりからの増減', '${f.fans >= f.lastFans ? '+' : '−'}${((f.fans / f.lastFans - 1).abs() * 100).toStringAsFixed(1)}%', color: f.fans >= f.lastFans ? _green : _red),
+        _kv('NPB の1球団平均', _man(TeamFinance.avgFans.round())),
+        _kv('人気（ファンの数から）', '${f.popularity} / 100'),
         _kv('観客動員（今季の1試合平均）', f.homeGames == 0 ? '−' : '${f.avgAttendance}人（収容 ${f.capacity}人）'),
         _kv('選手の年俸総額', formatSalary(payroll)),
         const Divider(height: 14),
@@ -79,29 +85,11 @@ class _FinanceTabState extends State<FinanceTab> {
           for (final e in cost) Text('${e.key} ${oku(e.value)}', style: const TextStyle(fontSize: 12, color: _red)),
         ]),
         const SizedBox(height: 4),
-        const Text('収支は試合ごと（入場料・グッズ飲食・放映権）と毎月1日（年俸・運営費・スポンサー）に動きます。資金がマイナス5億円を下回ると補強（FA・外国人・トレードの金銭）ができません。',
+        const Text('収支は試合ごと（入場料・グッズ飲食とその原価・放映権）と毎月1日（年俸・運営費・スポンサー・ファンクラブ）に動きます。ファンは勝率と順位で増減し、多いほど観客・飲食グッズの売上・ファンクラブの会員が増えます。資金がマイナス5億円を下回ると補強（FA・外国人・トレードの金銭）ができません。',
             style: TextStyle(fontSize: 11, color: _sub, height: 1.5)),
       ]),
-      _box('チケット価格', [
-        Row(children: [
-          Text('${price.round()}円', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
-          const SizedBox(width: 10),
-          Expanded(child: Text('平日・勝率5割なら1試合 約$estAtt人', style: const TextStyle(fontSize: 12, color: _sub))),
-        ]),
-        Slider(
-          value: price,
-          min: 2500,
-          max: FacilityEngine.maxTicket(f.fac('stadium')).toDouble(),
-          divisions: 18 + 2 * f.fac('stadium'),
-          onChanged: f.autoManage ? null : (v) => setState(() => _price = v),
-          onChangeEnd: (v) {
-            app.setTicketPrice(v.round());
-            setState(() => _price = null);
-          },
-        ),
-        Text(f.autoManage ? 'コンサルタントにおまかせ中（毎月見直します）' : '高いほど客は減ります。グッズ・飲食の売上は観客数に比例します',
-            style: const TextStyle(fontSize: 11.5, color: _sub)),
-      ]),
+      _box('チケットの価格', _ticketCard(f), action: f.autoManage ? null : TextButton(onPressed: () => setState(app.resetSeatPrices), child: const Text('標準に戻す'))),
+      _box('ファンクラブ', _fanCard(f)),
       _box('スポンサー（${app.sponsorRenewalPeriod ? '来季 ' : ''}${app.sponsorSlotsUsed(f)} / ${FinanceEngine.maxSponsors}社）', [
         for (final s in f.sponsors) _sponsorRow(s, signed: true, onRenew: app.canRenewSponsor(s) ? () => _renew(f, s) : null),
         if (f.sponsors.isEmpty) const Text('契約しているスポンサーはありません', style: TextStyle(color: _sub)),
@@ -126,15 +114,15 @@ class _FinanceTabState extends State<FinanceTab> {
         if (f.goods.isEmpty) const Text('企画はまだありません', style: TextStyle(color: _sub)),
         const SizedBox(height: 6),
         Wrap(spacing: 8, runSpacing: 6, children: [
-          OutlinedButton(onPressed: () => _playerGoods(), child: const Text('選手グッズ（2000万）')),
-          OutlinedButton(onPressed: () => _goods('記念グッズ', null), child: const Text('記念グッズ（3000万）')),
-          OutlinedButton(onPressed: () => _goods('限定ユニフォーム', null), child: const Text('限定ユニフォーム（5000万）')),
+          OutlinedButton(onPressed: () => _playerGoods(), child: Text('選手グッズ（${_planCost(f, '選手グッズ')}）')),
+          OutlinedButton(onPressed: () => _goods('記念グッズ', null), child: Text('記念グッズ（${_planCost(f, '記念グッズ')}）')),
+          OutlinedButton(onPressed: () => _goods('限定ユニフォーム', null), child: Text('限定ユニフォーム（${_planCost(f, '限定ユニフォーム')}）')),
         ]),
         const SizedBox(height: 4),
         const NoteBox('30日間販売します。売れ行きは選手の人気・球団の人気・運しだい（当たり外れあり）。同時に3つまで'),
       ]),
       _box('経営コンサルタント', [
-        if (c == null) const NoteBox('雇っていません。雇うと経営（チケット価格・グッズ）をおまかせにできます。結果は手腕しだいです'),
+        if (c == null) const NoteBox('雇っていません。雇うと経営（席種ごとのチケット価格・グッズ）をおまかせにできます。結果は手腕しだいです'),
         if (c != null) ...[
           _kv(c.name, '手腕 ${c.skill}　年俸 ${formatSalary(c.salary)}'),
           SwitchListTile(
@@ -161,6 +149,116 @@ class _FinanceTabState extends State<FinanceTab> {
         ]),
       ]),
     ]);
+  }
+
+  static String _planCost(TeamFinance f, String kind) => oku((FinanceEngine.planCost(kind) * FacilityEngine.makeCost(f.fac('stadium'))).round());
+
+  static String _man(int n) => n >= 1000000 ? '${(n / 10000).round()}万人' : (n >= 10000 ? '${(n / 10000).toStringAsFixed(1)}万人' : '$n人');
+
+  int _fanRank() {
+    final mine = app.finOf(widget.team).fans;
+    return 1 + app.teams.where((t) => t.league == widget.team.league && app.finOf(t).fans > mine).length;
+  }
+
+  /// 席の図と、選んだ席種の価格。右の数字は、平日・勝率5割の1試合の見込み
+  List<Widget> _ticketCard(TeamFinance f) {
+    final area = SeatArea.byKey(_seat);
+    final price = (_price ?? f.seatPrices[_seat]!.toDouble()).round();
+    final prices = {...f.seatPrices, _seat: price};
+    final est = FinanceEngine.seats(f, winPct: 0.5, gamesBehind: 6, weekend: false, type: 'LEAGUE', prices: prices);
+    final gate = SeatArea.all.fold(0, (s, a) => s + est[a.key]! * prices[a.key]!) ~/ 10000;
+    final now = FinanceEngine.seats(f, winPct: 0.5, gamesBehind: 6, weekend: false, type: 'LEAGUE');
+    final nowGate = SeatArea.all.fold(0, (s, a) => s + now[a.key]! * f.seatPrices[a.key]!) ~/ 10000;
+    return [
+      SeatMap(prices: prices, selected: _seat, onSelect: (k) => setState(() { _seat = k; _price = null; })),
+      const SizedBox(height: 8),
+      Row(children: [
+        Expanded(child: Text(area.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900))),
+        Text('$price円', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+        Text('　標準 ${area.base}円', style: const TextStyle(fontSize: 12, color: _sub)),
+      ]),
+      Slider(
+        value: price.toDouble(),
+        min: area.minPrice.toDouble(),
+        max: area.maxPrice.toDouble(),
+        divisions: (area.maxPrice - area.minPrice) ~/ 100,
+        onChanged: f.autoManage ? null : (v) => setState(() => _price = v),
+        onChangeEnd: (v) {
+          app.setSeatPrice(_seat, (v / 100).round() * 100);
+          setState(() => _price = null);
+        },
+      ),
+      for (final a in SeatArea.all)
+        InkWell(
+          onTap: () => setState(() { _seat = a.key; _price = null; }),
+          child: Container(
+            color: a.key == _seat ? _bg : null,
+            padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 4),
+            child: Row(children: [
+              Container(width: 10, height: 10, color: Color(a.color)),
+              const SizedBox(width: 6),
+              Expanded(child: Text(a.name, style: const TextStyle(fontSize: 12.5))),
+              Text('${prices[a.key]}円', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
+              SizedBox(
+                width: 92,
+                child: Builder(builder: (_) {
+                  final full = est[a.key]! / (f.capacity * a.share);
+                  return Text(full >= 0.995 ? '満席' : '入り ${(full * 100).round()}%', textAlign: TextAlign.right, style: TextStyle(fontSize: 12.5, color: full >= 0.995 ? _red : _sub));
+                }),
+              ),
+            ]),
+          ),
+        ),
+      const Divider(height: 14),
+      _kv('1試合の見込み（平日・勝率5割）', '${FinanceEngine.total(est)}人　入場料 ${oku(gate)}${gate == nowGate ? '' : '（${gate > nowGate ? '+' : '−'}${oku((gate - nowGate).abs())}）'}'),
+      const SizedBox(height: 4),
+      Text(
+        f.autoManage ? 'コンサルタントにおまかせ中（毎月見直します）' : '図か一覧で席を選んで価格を決めます。高いほど空席が増えます。満席なら値上げの余地があります。満席で入れなかった客の一部は、空いている席へ回ります。',
+        style: const TextStyle(fontSize: 11.5, color: _sub, height: 1.5),
+      ),
+    ];
+  }
+
+  List<Widget> _fanCard(TeamFinance f) {
+    final fee = ((_fee ?? f.fanFee.toDouble()) / 500).round() * 500;
+    final plan = TeamFinance(teamId: f.teamId, popularity: f.popularity, fanFee: fee, fanPerk: f.fanPerk, facilities: f.facilities);
+    plan.fanMembers = FinanceEngine.fanTarget(plan);
+    final (inc, out) = FinanceEngine.fanMonthly(plan);
+    final members = max(0, f.fanMembers);
+    return [
+      _kv('会員数', _man(members)),
+      _kv('観客の増加', '+${(FinanceEngine.fanBoost(members) * 100).toStringAsFixed(1)}%'),
+      _kv('年会費', '$fee円'),
+      Slider(
+        value: fee.toDouble(),
+        min: FinanceEngine.minFanFee.toDouble(),
+        max: FinanceEngine.maxFanFee.toDouble(),
+        divisions: (FinanceEngine.maxFanFee - FinanceEngine.minFanFee) ~/ 500,
+        onChanged: (v) => setState(() => _fee = v),
+        onChangeEnd: (v) {
+          app.setFanClub(fee: (v / 500).round() * 500);
+          setState(() => _fee = null);
+        },
+      ),
+      Row(children: [
+        const Text('会員特典', style: TextStyle(fontSize: 13, color: _sub)),
+        const SizedBox(width: 10),
+        Expanded(
+          child: SegmentedButton<int>(
+            segments: [for (var i = 0; i < FinanceEngine.fanPerks.length; i++) ButtonSegment(value: i, label: Text(FinanceEngine.fanPerks[i]))],
+            selected: {f.fanPerk},
+            showSelectedIcon: false,
+            style: const ButtonStyle(visualDensity: VisualDensity.compact),
+            onSelectionChanged: (v) => setState(() => app.setFanClub(perk: v.first)),
+          ),
+        ),
+      ]),
+      const SizedBox(height: 6),
+      _kv('この設定の見込み（勝率5割）', '${_man(plan.fanMembers)}　年 ${inc >= out ? '+' : ''}${oku((inc - out) * 12)}', color: inc >= out ? _green : _red),
+      const SizedBox(height: 4),
+      const Text('会員数は、ファンの数・勝率・年会費・特典で決まる数へ少しずつ近づきます。会費は月割りで入ります。特典を充実させると会員もファンも増えますが、費用がかかります。会員が多いほど観客も増えます。',
+          style: TextStyle(fontSize: 11.5, color: _sub, height: 1.5)),
+    ];
   }
 
   static const _tierColor = {'大企業': Color(0xFF1D4ED8), '中企業': Color(0xFF0F766E), '地方企業': Color(0xFFB45309)};
@@ -248,7 +346,7 @@ class _FinanceTabState extends State<FinanceTab> {
         ),
       ),
     ));
-    setState(() {});
+    if (mounted) setState(() {});
   }
 
   Future<void> _openConsultants() async {

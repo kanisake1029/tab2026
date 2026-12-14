@@ -1,10 +1,17 @@
+import 'dart:math';
+import 'seat_area.dart';
+
 /// 球団経営のデータ（単位：万円）
 class TeamFinance {
   final String teamId;
   int funds;            // 球団の資金
-  int popularity;       // 人気（0〜100）
+  double fans;          // ファンの数（人）。勝てば増え、負ければ減る。観客・ファンクラブ・飲食の売上のもとになる
+  double lastFans;      // 去年のシーズン終了時のファンの数（0 はまだない）
   int capacity;         // 球場の収容人数
-  int ticketPrice;      // 平均チケット価格（円）
+  Map<String, int> seatPrices; // 席種ごとのチケット価格（円）
+  int fanMembers;       // ファンクラブの会員数（-1 はまだ決めていない）
+  int fanFee;           // ファンクラブの年会費（円）
+  int fanPerk;          // 会員特典（0 控えめ・1 標準・2 充実）
   bool autoManage;      // 経営をコンサルタントにおまかせ
   String consultantId;  // 雇っている経営コンサルタント（'' はなし）
   List<Sponsor> sponsors;
@@ -23,9 +30,14 @@ class TeamFinance {
   TeamFinance({
     required this.teamId,
     this.funds = 200000,
-    this.popularity = 50,
+    double? fans,
+    int popularity = 50,
+    this.lastFans = 0,
     this.capacity = 50000,
-    this.ticketPrice = 4000,
+    Map<String, int>? seatPrices,
+    this.fanMembers = -1,
+    this.fanFee = 4000,
+    this.fanPerk = 1,
     this.autoManage = true,
     this.consultantId = '',
     List<Sponsor>? sponsors,
@@ -40,7 +52,9 @@ class TeamFinance {
     this.lastAttendance = 0,
     Map<String, int>? facilities,
     List<String>? makerDeals,
-  })  : facilities = facilities ?? {},
+  })  : fans = fans ?? fansOf(popularity),
+        seatPrices = seatPrices ?? SeatArea.scaled(1),
+        facilities = facilities ?? {},
         makerDeals = makerDeals ?? [],
         sponsors = sponsors ?? [],
         goods = goods ?? [],
@@ -48,6 +62,20 @@ class TeamFinance {
         ownerNotes = ownerNotes ?? [],
         season = season ?? {},
         lastSeason = lastSeason ?? {};
+
+  /// NPB の1球団あたりのファンの数の平均（2025年の調査：プロ野球ファン 2218万人 ÷ 12球団）
+  static const avgFans = 1850000.0;
+  static const minFans = 400000.0, maxFans = 6000000.0;
+
+  /// 人気（5〜100）：ファンの数から。平均の球団で 50、阪神（477万人）で約 78、平均の4割（70万人）で約 21
+  int get popularity => (50 + 30 * log(fans / avgFans)).round().clamp(5, 100);
+  static double fansOf(int popularity) => (avgFans * exp((popularity - 50) / 30)).clamp(minFans, maxFans);
+
+  /// ファンの数を割合で増減する（+0.05 で 5% 増）
+  void growFans(double rate) => fans = (fans * exp(rate)).clamp(minFans, maxFans);
+
+  /// 平均のチケット価格（円）
+  int get ticketPrice => SeatArea.average(seatPrices);
 
   int get seasonProfit => season.values.fold(0, (a, b) => a + b);
   int get avgAttendance => homeGames == 0 ? 0 : attendance ~/ homeGames;
@@ -58,7 +86,8 @@ class TeamFinance {
   }
 
   Map<String, dynamic> toJson() => {
-        'teamId': teamId, 'funds': funds, 'popularity': popularity, 'capacity': capacity, 'ticketPrice': ticketPrice,
+        'teamId': teamId, 'funds': funds, 'popularity': popularity, 'fans': fans.round(), 'lastFans': lastFans.round(), 'capacity': capacity, 'ticketPrice': ticketPrice,
+        'seats': seatPrices, 'fanMembers': fanMembers, 'fanFee': fanFee, 'fanPerk': fanPerk,
         'autoManage': autoManage, 'consultantId': consultantId,
         'sponsors': sponsors.map((s) => s.toJson()).toList(), 'goods': goods.map((g) => g.toJson()).toList(),
         'ownerSat': ownerSat, 'satHistory': satHistory, 'ownerNotes': ownerNotes, 'season': season, 'lastSeason': lastSeason,
@@ -72,9 +101,15 @@ class TeamFinance {
   factory TeamFinance.fromJson(Map<String, dynamic> j) => TeamFinance(
         teamId: j['teamId'],
         funds: j['funds'] ?? 200000,
-        popularity: j['popularity'] ?? 50,
+        popularity: j['popularity'] ?? 50, // 以前のセーブは人気から作る
+        fans: (j['fans'] as num?)?.toDouble(),
+        lastFans: ((j['lastFans'] as num?) ?? 0).toDouble(),
         capacity: j['capacity'] ?? 35000,
-        ticketPrice: j['ticketPrice'] ?? 4000,
+        // 以前のセーブ（全席同じ価格）は、標準の 4000 円との比で席種ごとの価格に直す
+        seatPrices: j['seats'] is Map ? {...SeatArea.scaled(1), ...Map<String, int>.from(j['seats'])} : SeatArea.scaled(((j['ticketPrice'] as num?) ?? 4000) / 4000),
+        fanMembers: j['fanMembers'] ?? -1,
+        fanFee: j['fanFee'] ?? 4000,
+        fanPerk: j['fanPerk'] ?? 1,
         autoManage: j['autoManage'] ?? true,
         consultantId: j['consultantId'] ?? '',
         sponsors: [for (final s in (j['sponsors'] as List? ?? [])) Sponsor.fromJson(Map<String, dynamic>.from(s as Map))],

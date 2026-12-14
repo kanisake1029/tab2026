@@ -739,7 +739,7 @@ class _Cond {
 const _st = [40, 50, 55, 60, 65, 70, 75, 80, 85, 90];
 final _conds = <_Cond>[
   _Cond('ovr', '総合', (p) => p.ovr, _st),
-  _Cond('contact', 'ミート', (p) => ((p.contactLeft + p.contactRight) / 2).round(), _st, pitcher: false),
+  _Cond('contact', 'ミート', (p) => p.contact, _st, pitcher: false),
   _Cond('power', 'パワー', (p) => p.power, _st, pitcher: false),
   _Cond('eye', '選球眼', (p) => p.eye, _st, pitcher: false),
   _Cond('clutch', 'チャンス', (p) => p.clutch, _st, pitcher: false),
@@ -858,7 +858,7 @@ class _TradeSearchScreenState extends State<TradeSearchScreen> {
                       initial: c.steps.contains(e.value) ? e.value : c.steps.first,
                       label: (s) => '$s${c.atMost ? '以下' : '以上'}',
                     );
-                    if (v != null) setState(() => _min[e.key] = v);
+                    if (v != null && mounted) setState(() => _min[e.key] = v);
                   },
                   onDeleted: () => setState(() => _min.remove(e.key)),
                 ),

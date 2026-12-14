@@ -321,7 +321,7 @@ class _PitcherTabState extends State<PitcherTab> {
         padding: EdgeInsets.fromLTRB(_narrow ? 8 : 12, 10, _narrow ? 8 : 12, 10),
         decoration: BoxDecoration(color: Colors.white, border: Border.all(color: _line), borderRadius: BorderRadius.circular(10)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [Expanded(child: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900))), if (trailing != null) trailing]),
+          Row(children: [Expanded(child: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900))), ?trailing]),
           if (note != null) Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(note, style: const TextStyle(fontSize: 11.5, color: _sub))),
           ...children,
         ]),
@@ -396,7 +396,7 @@ class _PitcherTabState extends State<PitcherTab> {
               ? _farmPitcherLine(p, s)
               : PitcherLine(p: p, s: s, date: widget.appState.currentDate, faceSize: 14),
         ),
-        if (trailing != null) trailing,
+        ?trailing,
       ]),
     );
   }

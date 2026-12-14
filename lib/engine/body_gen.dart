@@ -37,6 +37,14 @@ class BodyGen {
     return (25.4 + (strength - 50) * 0.06 + _g(r) * 1.7).clamp(21.0, 32.0);
   }
 
+  /// 骨格の大きさ（平均 0・ばらつき 約1。＋＝長身で厚みのある体）：パワーの伸びやすさに使う。今のパワーには左右されない
+  ///  bodyWeight：編集で決めた体重（0 なら自動の体格の個人差から）
+  static double frame(String id, int height, {int bodyWeight = 0}) {
+    final h = height / 100.0;
+    final build = bodyWeight > 0 ? (bodyWeight / (h * h) - 26.4) / 1.8 : _g(_r(id, 0xb0d1));
+    return ((height - 179) / 6.0 * 0.6 + build * 0.8).clamp(-2.2, 2.2);
+  }
+
   static int weight(String id, int height, {required int power, required int pitchPower, required bool pitcher}) {
     final h = height / 100.0;
     return (bmi(id, power: power, pitchPower: pitchPower, pitcher: pitcher) * h * h).round();

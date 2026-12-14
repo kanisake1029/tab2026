@@ -1,5 +1,6 @@
 import 'dart:math';
 import '../models/amateur.dart';
+import '../models/prospect.dart';
 import 'amateur_engine.dart';
 import 'draft_engine.dart';
 import 'career_path.dart';
@@ -125,7 +126,10 @@ class AmateurScout {
         : s >= 55
             ? (x < 0.05 ? 2 : (x < 0.35 ? 1 : (x < 0.85 ? 0 : -1)))
             : (x < 0.03 ? 2 : (x < 0.18 ? 1 : (x < 0.58 ? 0 : -1)));
-    final pr = DraftEngine.makeTier(r, w.year, 'AM${w.year}_${w.nextId++}', t.kind, tier);
+    return _enroll(w, t, DraftEngine.makeTier(r, w.year, 'AM${w.year}_${w.nextId++}', t.kind, tier), r);
+  }
+
+  static AmPlayer _enroll(AmWorld w, AmTeam t, Prospect pr, Random r) {
     final grade = switch (t.kind) { '高校' => 3, '大学' => 4, _ => 2 + r.nextInt(3) };
     // 経歴：高校はその学校（出身地もたいていその県）。大学・社会人は、その前の高校（大学）から
     final p = pr.player;
@@ -137,6 +141,24 @@ class AmateurScout {
       _ => CareerPath.derive(p, '社会人', last: t.name),
     };
     return AmPlayer(player: pr.player, teamId: t.id, grade: grade, record: DraftEngine.amateurRecord(pr.player, t.kind, t.name, r));
+  }
+
+  /// 怪物（総合力75以上）：大学は2年に1人、高校は10年に1人。春から評判なので、全球団が知っている
+  static List<AmPlayer> stars(AmWorld w, List<String> teamIds) {
+    final r = Random(w.year * 7907 + 41);
+    final out = <AmPlayer>[];
+    for (final e in DraftEngine.starRate.entries) {
+      final hit = r.nextDouble() < e.value;
+      if (!hit) continue;
+      // 強いチームほど、いることが多い
+      final list = w.teams.where((t) => t.kind == e.key).toList();
+      var x = r.nextDouble() * list.fold<double>(0, (a, t) => a + t.strength * t.strength);
+      final t = list.firstWhere((t) => (x -= t.strength * t.strength) < 0, orElse: () => list.last);
+      final ap = _enroll(w, t, DraftEngine.makeStar(r, w.year, 'AM${w.year}_${w.nextId++}', t.kind), r)..foundBy.addAll(teamIds);
+      w.players.add(ap);
+      out.add(ap);
+    }
+    return out;
   }
 
   /// 甲子園でベスト8に入ったチームの選手は、全球団が知る（担当のいない地区でも話題になる）。隠れた原石も見つかる

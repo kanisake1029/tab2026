@@ -19,7 +19,7 @@ extension OffseasonOps on AppState {
       consultants.where((c) => c.id == f.consultantId).firstOrNull?.teamId = '';
       f.consultantId = '';
       f.autoManage = false;
-      f.ticketPrice = FinanceEngine.basePrice;
+      f.seatPrices = SeatArea.scaled(1);
     }
     preScoutIfNeeded();
   }

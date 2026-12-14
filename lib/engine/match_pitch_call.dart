@@ -199,7 +199,7 @@ extension MatchPitchCall on MatchSimulator {
       final off = 1.35 + _rand.nextDouble() * 0.5;
       if (drop) {
         x = (_rand.nextDouble() - 0.5) * 1.2;
-        z = -off;
+        z = -off - (strikes == 2 ? MatchSimulator.dropDeep : 0.0);
       } else if (!fast) {
         x = -off; // 外へ逃げる変化球
         z = -0.3 - _rand.nextDouble() * 0.8;
@@ -211,6 +211,12 @@ extension MatchPitchCall on MatchSimulator {
         x = (_rand.nextDouble() - 0.5) * 1.0;
         z = off * 0.85; // 高めの釣り球
       }
+    }
+    // 制球のずれの大きさに合わせて構える：ゾーンで勝負する球は、ずれ（1方向の標準偏差。ゾーンの半幅・半高を1として）の aimK 倍だけ内側へ
+    if (inZone && Spec.pit) {
+      final cm = Spec.controlSigma(pitcher.control) * pi / 180 * 1750;
+      x *= (1 - MatchSimulator.aimK * cm / 22).clamp(0.0, 1.0);
+      z *= (1 - MatchSimulator.aimK * cm / 28).clamp(0.0, 1.0);
     }
     return PitchCall(pick, x, z, inZone, note);
   }

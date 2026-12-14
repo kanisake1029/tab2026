@@ -10,11 +10,6 @@ class GradeUtils {
     if (val >= 20) return 'F';
     return 'G';
   }
-
-  // Trajectory is 1-4, no alphabet
-  static String getTrajectoryDisplay(int val) {
-    return val.toString();
-  }
 }
 
 /// 守備位置の表示（指名打者は「指」。データの上では 'DH' のまま）

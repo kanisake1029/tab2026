@@ -51,6 +51,12 @@ class PlayOutcome {
 ///  判断は見積もりのぶれ（判断力・重圧）を含むので、いつも最善とは限らない
 class PlayResolver {
   /// 外野からの送球で、受けてから滑り込む走者にタッチするまで（秒）
+  /// 第2リード（m）：投球と同時に走者が踏み出す分。外野へのヒットでは、これだけ先から走り出す（2死は打った瞬間に走るので不要）
+  static double secondaryLead = 2.5;
+  /// 横へ走って捕ったときの、踏ん張って投げるまでの遅れ（定位置から5m を超えた1m ごとの秒、上限）
+  static double offBalK = 0.04, offBalMax = 0.35;
+  /// 併殺の転送（ピボット）：塁で受けてから次へ投げ放すまでの基準（秒。送球の正確さ70 未満は遅くなる）
+  static double pivotTime = 0.42; // 2026-12-11 第5段：定位置の遊ゴロで併殺 約半分・試合で 約1.4/試合
   static double tagTime = 0.25; // 捕って、滑り込む走者へタッチするまで（送球が少しそれる分も）
   final Random r;
   final Map<String, FielderState> fielders; // role → 野手（start 位置は fielderStart）
@@ -72,6 +78,10 @@ class PlayResolver {
   static const double basePath = 27.43;
   static final Map<String, int> stats = {};
   static void _s(String k) => stats[k] = (stats[k] ?? 0) + 1;
+  /// 検証用：一塁への送球の（届いた時刻 − 打者が着いた時刻, 捕った時刻, 打者の時刻）。null なら記録しない
+  static List<(double, double, double, String, double, bool)>? firstMargins;
+  /// 検証用：単打で二塁走者が本塁を狙う場面の（送球が届く − 走者が着く, 狙った, 外野手が捕った時刻, 捕った所までの距離, アウトカウント）
+  static List<(double, bool, double, double, int)>? r2Home; // 差・捕球・打者・野手・捕ってから届くまで・自分で踏んだ
 
   /// 最後に割り当てた役割（3D・アニメーション用）
   DefensePlan? lastPlan;
@@ -156,7 +166,7 @@ class PlayResolver {
         final bs = ThrowStyle.best(hp, d, ballSlow: slowBall, deepHole: hy > 40 && hx.abs() > 6);
         final sp = _startOf(holder);
         final rangeD = _dist(hx, hy, sp[0], sp[1]);
-        final offBal = rangeD > 5.0 ? ((rangeD - 5.0) * 0.015).clamp(0.0, 0.14) : 0.0;
+        final offBal = rangeD > 5.0 ? ((rangeD - 5.0) * offBalK).clamp(0.0, offBalMax) : 0.0;
         fl = bs.t + offBal;
         hold = bs.style.transferOf(hp) + hp.glove.transferDelay;
       }
@@ -238,7 +248,7 @@ class PlayResolver {
 
     // 野手の見積もり：走者ごとに1つのぶれ
     final seenNoise = <int, double>{for (final c in cands) c: _g() * sigF};
-    const pivotMean = 0.45;
+    final pivotMean = pivotTime + 0.1;
 
     /// 並び c の結果（k 個目まで成功）での攻撃側の価値
     double valueAfter(List<int> c, int k) {
@@ -291,6 +301,7 @@ class PlayResolver {
       }
     }
     _s('gb');
+    if (!bunt && (bits & 1) != 0 && outsBefore < 2) _s('gbDPopp'); // 併殺になり得る場面のゴロ
 
     // ---- 実行：実際の時間で勝負 ----
     final fNo = posNo[role]!;
@@ -313,6 +324,7 @@ class PlayResolver {
       }
       final tag = isTag(base, outBases);
       final tR = runnerAt(base);
+      if (base == 1 && i == 0 && !bunt) firstMargins?.add((arr - tR, tBall, tR, role, arr - tBall, selfStep));
       final out = arr + (tag ? 0.1 : 0) < tR;
       if (tag && tR - arr > 0.8) {
         // 走者は完全に挟まれる：挟殺（ランダウン）。多くはアウト、まれに元の塁へ戻る
@@ -333,7 +345,7 @@ class PlayResolver {
       hx = b[0];
       hy = b[1];
       final pv = _p(holder) ?? f;
-      tr = arr + 0.35 + (70 - pv.throwAccuracy).clamp(0, 50) * 0.005 + r.nextDouble() * 0.2;
+      tr = arr + pivotTime + (70 - pv.throwAccuracy).clamp(0, 50) * 0.005 + r.nextDouble() * 0.2;
     }
 
     // ---- 3D 用の動作：捕球 → 握り替え → ステップ → 送球（併殺の二塁はピボット）----
@@ -391,30 +403,30 @@ class PlayResolver {
 
     if (o.tp) {
       _s('gbTP');
-      o.desc = '${role}ゴロ（$code のトリプルプレー！）';
+      o.desc = '$roleゴロ（$code のトリプルプレー！）';
     } else if (o.dp) {
       _s('gbDP');
-      o.desc = '${role}ゴロ（$code の併殺）';
+      o.desc = '$roleゴロ（$code の併殺）';
     } else if (rundown) {
       _s('gbRundown');
-      o.desc = outBases.isNotEmpty ? '${role}ゴロ（飛び出した走者を挟殺）' : '${role}ゴロ（走者は挟まれるも帰塁）';
+      o.desc = outBases.isNotEmpty ? '$roleゴロ（飛び出した走者を挟殺）' : '$roleゴロ（走者は挟まれるも帰塁）';
     } else if (o.outs == 1 && !batterOut) {
       _s(isTag(outBases.first) ? 'gbTagOut' : 'gbForce');
       final bn = outBases.first == 4 ? '本塁' : '${outBases.first}塁';
-      o.desc = isTag(outBases.first) ? '${role}ゴロ（$code、$bnでタッチアウト）' : '${role}ゴロ（$code、$bnでフォースアウト）';
+      o.desc = isTag(outBases.first) ? '$roleゴロ（$code、$bnでタッチアウト）' : '$roleゴロ（$code、$bnでフォースアウト）';
     } else if (o.outs == 1) {
       _s('gb1B');
-      o.desc = '${role}ゴロ（${o.code.endsWith('A') ? 'ベースを踏んで' : o.code}アウト）';
+      o.desc = '$roleゴロ（${o.code.endsWith('A') ? 'ベースを踏んで' : o.code}アウト）';
     } else if (best.first == 1) {
       // 一塁へ投げて間に合わなかった：内野安打
       _s('gbHit');
       o.hit = true;
       o.hitBases = 1;
-      o.desc = '${role}の内野安打';
+      o.desc = '$roleの内野安打';
     } else {
       // 先の走者を狙って間に合わなかった：野選
       _s('gbFC');
-      o.desc = '${role}ゴロ（野選。${best.first == 4 ? '本塁' : '${best.first}塁'}は間に合わず）';
+      o.desc = '$roleゴロ（野選。${best.first == 4 ? '本塁' : '${best.first}塁'}は間に合わず）';
     }
     return o;
   }
@@ -544,7 +556,7 @@ class PlayResolver {
       // スタート: 2アウトは打った瞬間、フライは落ちるのを見てから（判断力で早い・遅い）
       final jr = Judgment.runner(p);
       final t0 = twoOut ? 0.0 : (flyBall ? 0.7 + Judgment.hesitation(jr, pressure) * 2 : 0.25 + Judgment.hesitation(jr, pressure));
-      final lead = b == 1 ? 3.5 : 5.0;
+      final lead = (b == 1 ? 3.5 : 5.0) + (twoOut || flyBall ? 0.0 : secondaryLead);
       var to = min(4, b + batterBases);
       while (to < 4 && occupied.contains(to)) {
         to--;
@@ -554,7 +566,7 @@ class PlayResolver {
       tArr[b] = t0 + Running.runnerTo(p, from: b, lead: lead, to: to, react: 0, v0: 2.5);
       tryTo[b] = to;
       final extra = to + 1;
-      if (to < 4 && !occupied.contains(extra) && extra <= 4) {
+      if (to < 4 && (extra == 4 || !occupied.contains(extra))) { // 本塁は何人でも入れる
         final tRun = t0 + Running.runnerTo(p, from: b, lead: lead, to: extra, react: 0, v0: 2.5);
         final thr = _throwToBase(role, fx, fy, tRelease, extra, noise: false);
         final pSafe = _pSafeSeen(p, thr.t + tagTime - 0.12 - tRun); // 走者の見積もりは従来どおり 0.12 を基準に
@@ -564,7 +576,9 @@ class PlayResolver {
         final vHold = RunValue.value(runHold, bitsHold, outsBefore);
         final vSafe = RunValue.value(extra == 4 ? 1 : 0, (1 << (batterBases - 1)) | (extra < 4 ? 1 << (extra - 1) : 0), outsBefore);
         final vOut = RunValue.value(0, 1 << (batterBases - 1), outsBefore + 1);
-        if (pSafe * vSafe + (1 - pSafe) * vOut + runAdj * 0.4 > vHold) {
+        final go = pSafe * vSafe + (1 - pSafe) * vOut + runAdj * 0.4 > vHold;
+        if (b == 2 && batterBases == 1 && extra == 4) r2Home?.add((thr.t + tagTime - tRun, go, tField, dist0, outsBefore));
+        if (go) {
           tryTo[b] = extra;
           tArrExtra[b] = tRun;
         }
@@ -669,7 +683,7 @@ class PlayResolver {
           o.outs++;
           o.throws.add(ThrowLeg(thrown.cutX, thrown.cutY, nb[0], nb[1], thrown.tCut + 0.55, tCutThrow));
           o.moves.add(RunMove(batter.registeredName, 0, next, true, 0, tCutThrow + 0.1));
-          throwNote += '（打者走者は${next}塁を狙うもタッチアウト）';
+          throwNote += '（打者走者は$next塁を狙うもタッチアウト）';
           if (outs >= 3) thirdOutTime ??= tCutThrow;
           bb = -1;
         } else {
@@ -827,7 +841,7 @@ class PlayResolver {
           outs++;
           o.dp = true;
           o.moves.add(RunMove(p.registeredName, b, to, true, tCatch, thr.t + 0.1));
-          o.desc = to == 4 ? '（三塁走者タッチアップも${thr.via}の好返球で本塁タッチアウト）' : '（タッチアップした走者を${thr.via}で${to}塁タッチアウト）';
+          o.desc = to == 4 ? '（三塁走者タッチアップも${thr.via}の好返球で本塁タッチアウト）' : '（タッチアップした走者を${thr.via}で$to塁タッチアウト）';
         }
       } else {
         // 送球が来ない塁へは楽に進む

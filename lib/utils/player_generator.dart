@@ -175,6 +175,3 @@ Team generateNewTeam({required int year, String league = ''}) {
   autoAssignTeam(team);
   return team;
 }
-
-/// 後方互換: 選手リストのみ生成
-List<Player> generateDummyTeamPlayers() => generateNewTeam(year: 2026).players;

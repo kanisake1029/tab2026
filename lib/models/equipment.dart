@@ -26,7 +26,8 @@ class Bat {
   static const balances = ['トップ', 'ミドル', 'カウンター'];
 
   /// グリップの端から重心までの距離（m）
-  double get cgFromKnob => length / 100 * switch (balance) { 'トップ' => 0.73, 'カウンター' => 0.64, _ => 0.685 };
+  ///  実物のバットの差は 1cm ほど（2026-12-13：以前は約4cm で、先が重いバットの強打者だけが飛び、ミートを上げると損をしていた）
+  double get cgFromKnob => length / 100 * switch (balance) { 'トップ' => 0.697, 'カウンター' => 0.673, _ => 0.685 };
 
   /// 持つ位置（グリップの端から choke）のまわりの慣性モーメント（kg·m²）。細長い棒で近似し、重心の位置で補正
   double get inertia {

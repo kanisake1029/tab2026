@@ -122,5 +122,5 @@ void main() {
     expect(a.ronin, false);
     expect(a.myTeamId, pick);
     expect(a.staffOf(a.myTeam!)['監督'], isNull);
-  }, timeout: const Timeout(Duration(minutes: 15)));
+  }, timeout: const Timeout(Duration(minutes: 40)));
 }

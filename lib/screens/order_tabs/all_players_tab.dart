@@ -7,7 +7,6 @@ import '../../providers/app_state.dart';
 import '../../utils/salary_utils.dart';
 import 'order_shared.dart';
 import '../../widgets/player_row.dart';
-import '../../widgets/player_detail_dialog.dart';
 
 class AllPlayersTab extends StatefulWidget {
   final Team team;
@@ -118,26 +117,6 @@ class _AllPlayersTabState extends State<AllPlayersTab> {
           ]),
         ),
       ],
-    );
-  }
-}
-
-class PlayerDetailDialogWrapper extends StatelessWidget {
-  final Player player;
-  final dynamic appState;
-  final Team team;
-  final VoidCallback onRosterChanged;
-
-  const PlayerDetailDialogWrapper({super.key, required this.player, required this.appState, required this.team, required this.onRosterChanged});
-
-  @override
-  Widget build(BuildContext context) {
-    return PlayerDetailDialog(
-      player: player,
-      appState: appState,
-      isReadOnly: true,
-      team: team,
-      onRosterChanged: onRosterChanged,
     );
   }
 }

@@ -82,7 +82,7 @@ class GameNews {
     var isTop = true;
     var h = 0, a = 0;
     int? leader; // null=0-0, 0=同点, 1=homeリード, -1=awayリード
-    final innRe = RegExp(r'^(\d+)回(表|裏)');
+    final innRe = RegExp(r'^【?(\d+)回(表|裏)');
     final ptRe = RegExp(r'(\d+)点');
     for (final line in pbp) {
       final im = innRe.firstMatch(line);
@@ -270,15 +270,15 @@ class GameNews {
         } else if (mvp.hr >= 2) {
           main = pick(['${mvp.name}が${mvp.hr}発の大暴れ！', '主砲・${mvp.name}が${mvp.hr}本塁打${mvp.rbi}打点！']);
         } else if (mvp.hr == 1 && mvp.rbi >= 3) {
-          main = '${mvp.name}、価値ある${grand ? '満塁弾' : '${hrTag}弾'}含む${mvp.rbi}打点！';
+          main = '${mvp.name}、価値ある${grand ? '満塁弾' : '$hrTag弾'}含む${mvp.rbi}打点！';
         } else if (mvp.hr == 1) {
-          main = pick(['${mvp.name}が${hrTag}アーチ！　一振りで流れ掴む', '${mvp.name}の一発が効いた！']);
+          main = pick(['${mvp.name}が$hrTagアーチ！　一振りで流れ掴む', '${mvp.name}の一発が効いた！']);
         } else if (mvp.rbi >= 3) {
           main = pick(['${mvp.name}が${mvp.rbi}打点の固め打ち！', '打線の核・${mvp.name}が${mvp.rbi}打点の大活躍']);
         } else if (mvp.h >= 3) {
           main = pick(['${mvp.name}が猛打賞の躍動！', '安打製造機・${mvp.name}が${mvp.h}安打の固め打ち']);
         } else if (cTag == '逆転' || cTag == '勝ち越し') {
-          main = '${mvp.name}が値千金の${cTag}打！';
+          main = '${mvp.name}が値千金の$cTag打！';
         } else {
           main = pick(['${mvp.name}が値千金の活躍！', '${mvp.name}が勝負強さ発揮！']);
         }
@@ -418,10 +418,11 @@ class GameNews {
         if (won && prev <= -4) '長いトンネルやった…ほんまに嬉しい',
         if (lost && prev >= 2) '$prev連勝もここまでか。また明日から',
         if (draw && prev <= -2) '連敗は止めたけど勝ちたかった',
+        if (won && prev >= 2 && st >= 3) '勝ち方がいい。今の${_short(t)}は強い',
         // コーチ
         if (won && mgr != null) '$mgr監督の采配ズバリやったな',
-        if (won && batC != null && my >= 5) '${batC}コーチの指導が実ってきてる',
-        if (won && pitC != null && usedRelief && relieverRuns == 0) '${pitC}コーチの継投完璧',
+        if (won && batC != null && my >= 5) '$batCコーチの指導が実ってきてる',
+        if (won && pitC != null && usedRelief && relieverRuns == 0) '$pitCコーチの継投完璧',
       ];
       final bad = <String>[
         if (lp != null) ...['$lp何してんの…', '$lpは一回二軍で調整した方がいい'],
@@ -442,11 +443,10 @@ class GameNews {
         if (st <= -5) '${-st}連敗はさすがにやばい。何か手を打って',
         if (st == -2) '連敗か…嫌な流れ',
         if (lost && prev >= 3) '連勝止まって一気に崩れそうで怖い',
-        if (won && prev >= 2 && st >= 3) '勝ち方がいい。今の${_short(t)}は強い',
         // コーチ
         if (lost && mgr != null) '$mgr監督の采配が謎すぎる',
-        if (lost && pitC != null && (lpIsRelief || spEr >= 4)) '${pitC}コーチ、継投が遅すぎる',
-        if (lost && batC != null && my <= 2) '${batC}コーチ、この打線何とかして',
+        if (lost && pitC != null && (lpIsRelief || spEr >= 4)) '$pitCコーチ、継投が遅すぎる',
+        if (lost && batC != null && my <= 2) '$batCコーチ、この打線何とかして',
       ];
       final n = 7 + rr.nextInt(4);
       final posRate = won ? 0.78 : (lost ? 0.25 : 0.5);

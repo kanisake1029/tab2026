@@ -25,7 +25,7 @@ import '../widgets/condition_face.dart';
 class TeamEditorScreen extends StatefulWidget {
   final AppState appState;
   final Team team;
-  const TeamEditorScreen({Key? key, required this.appState, required this.team}) : super(key: key);
+  const TeamEditorScreen({super.key, required this.appState, required this.team});
 
   @override
   State<TeamEditorScreen> createState() => _TeamEditorScreenState();

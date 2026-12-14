@@ -25,7 +25,7 @@ class NewsTalk {
   static String strength(Player p) {
     final m = p.isPitcher
         ? {'最速${p.velocity}km/hの直球': p.velocity - 80, '制球力': p.control, 'スタミナ': p.stamina}
-        : {'ミート力': (p.contactLeft + p.contactRight) ~/ 2, '長打力': p.power, '俊足': p.run, '強肩': p.arm};
+        : {'ミート力': p.contact, '長打力': p.power, '俊足': p.run, '強肩': p.arm};
     return m.entries.reduce((x, y) => x.value >= y.value ? x : y).key;
   }
 

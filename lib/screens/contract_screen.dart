@@ -42,7 +42,7 @@ class _ContractScreenState extends State<ContractScreen> {
       final ipText = '${ip ~/ 3}${ip % 3 == 0 ? '' : '.${ip % 3}'}';
       final curApps = s.apps > 0 ? s.apps : s.games;
       final yoy = hasPrev ? '（前年 ${prev.apps > 0 ? prev.apps : prev.games}→$curApps登板）' : '';
-      return '前季1軍 $curApps登板 ${ipText}回 ${s.wins}勝${s.losses}敗 防${ip == 0 ? '-' : s.era.toStringAsFixed(2)}$yoy';
+      return '前季1軍 $curApps登板 $ipText回 ${s.wins}勝${s.losses}敗 防${ip == 0 ? '-' : s.era.toStringAsFixed(2)}$yoy';
     }
     final avg = s.atBats == 0 ? '-' : s.battingAverage.toStringAsFixed(3).replaceFirst(RegExp(r'^0'), '');
     final yoy = hasPrev ? '（前年 ${prev.games}→${s.games}試合）' : '';
@@ -126,7 +126,7 @@ class _ContractScreenState extends State<ContractScreen> {
                   Text('今 ${formatSalary(p.salary)}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _ink)),
                   if (isPending)
                     Text(
-                      '希望 ${formatSalary(ask)}（${prefY}年）',
+                      '希望 ${formatSalary(ask)}（$prefY年）',
                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: Color(0xFF1D4ED8)),
                     ),
                   Text('信頼 ${p.trust}・愛着 ${p.teamLove}', style: const TextStyle(fontSize: 11.5, color: _sub)),
@@ -345,7 +345,8 @@ class _ContractScreenState extends State<ContractScreen> {
               onPressed: () async {
                 if (!await _confirm('${p.registeredName}と育成選手として再契約しますか？（年俸上限600万円・背番号3桁）')) return;
                 final err = app.reSignIkusei(p);
-                if (mounted) Navigator.pop(context);
+                if (!mounted) return;
+                Navigator.pop(context);
                 _toast(err ?? '${p.registeredName}と育成再契約しました');
                 setState(() {});
               },
@@ -358,7 +359,8 @@ class _ContractScreenState extends State<ContractScreen> {
               onPressed: () async {
                 if (!await _confirm('${p.registeredName}に引退を勧めますか？（断られると信頼が下がり、信頼が低いと退団します）')) return;
                 final msg = app.adviseRetire(p);
-                if (mounted) Navigator.pop(context);
+                if (!mounted) return;
+                Navigator.pop(context);
                 _toast(msg);
                 setState(() {});
               },
@@ -368,7 +370,8 @@ class _ContractScreenState extends State<ContractScreen> {
               onPressed: () async {
                 if (!await _confirm('${p.registeredName}に戦力外を通告しますか？（自由契約の一覧に移り、どの球団も獲れます。1月31日までに契約がなければ引退）')) return;
                 final err = app.releasePlayer(p);
-                if (mounted) Navigator.pop(context);
+                if (!mounted) return;
+                Navigator.pop(context);
                 _toast(err ?? '${p.registeredName}に戦力外を通告しました（自由契約）');
                 setState(() {});
               },

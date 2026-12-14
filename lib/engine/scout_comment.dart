@@ -16,7 +16,7 @@ class ScoutComment {
     final tall = h >= 186, small = h <= 172;
     final body = tall
         ? '身長${h}cmの恵まれた体格${p.armLength >= 75 ? 'と長いリーチ' : ''}から'
-        : (small ? '身長${h}cmと小柄ながら、全身を大きく使ったフォームから' : '${p.weight >= 92 ? 'がっしりとした体格から' : 'しなやかな腕の振りから'}');
+        : (small ? '身長${h}cmと小柄ながら、全身を大きく使ったフォームから' : p.weight >= 92 ? 'がっしりとした体格から' : 'しなやかな腕の振りから');
     final fast = p.pitches.where((x) => PitchCatalog.isFastLike(x)).toList();
     final st = fast.isEmpty ? null : fast.first;
     final adj = [
@@ -63,17 +63,17 @@ class ScoutComment {
     final grip = b.choke > 0 || b.balance == 'カウンター' ? 'バットを短く持ち、' : (b.balance == 'トップ' && b.weight >= 920 ? '重いトップバランスのバットを振り抜き、' : '');
     String type;
     if (p.power >= 75 && p.trajectory >= 3) {
-      type = '${grip}高い弾道で外野の頭を越える打球を放つ長距離砲の$pos手';
+      type = '$grip高い弾道で外野の頭を越える打球を放つ長距離砲の$pos手';
     } else if (contact >= 72 && p.eye >= 68) {
       type = '${grip.startsWith('重い') ? '' : grip}卓越した選球眼とミート力で広角にライナーを打ち分ける巧打の$pos手';
     } else if (contact >= 72) {
-      type = '${grip}バットコントロールにすぐれた好打の$pos手';
+      type = '$gripバットコントロールにすぐれた好打の$pos手';
     } else if (p.run >= 78) {
       type = '${grip.startsWith('重い') ? '' : grip}俊足を生かして内野安打をもぎ取るスピードスターの$pos手';
     } else if (p.power >= 68) {
-      type = '${grip}一発のある中距離打者の$pos手';
+      type = '$grip一発のある中距離打者の$pos手';
     } else {
-      type = '${grip}粘り強い打撃が持ち味の$pos手';
+      type = '$grip粘り強い打撃が持ち味の$pos手';
     }
     if (p.styleShift == '職人') type += '（ベテランになって職人肌に転向）';
     final lines = <String>['$type。'];

@@ -53,7 +53,7 @@ class GameSummary {
           : ls == 0
               ? '完封勝ち'
               : maxDeficitWinner >= 3
-                  ? '${maxDeficitWinner}点差をひっくり返す大逆転勝ち'
+                  ? '$maxDeficitWinner点差をひっくり返す大逆転勝ち'
                   : maxDeficitWinner >= 1
                       ? '逆転勝ち'
                       : ws - ls >= 6
@@ -84,7 +84,7 @@ class GameSummary {
     final lastEv = events.isNotEmpty ? events.last : null;
     final walkOffDecisive = walkOff && !draw && lastEv != null && lastEv.homeBat && identical(decisive, lastEv);
     if (walkOffDecisive) {
-      if (!identical(decisive, first)) flow.add(pick(['同点で迎えた', 'もつれた展開で迎えた']) + '${lastEv.inning}回裏、${lastEv.what}でサヨナラ勝ちを決めた。');
+      if (!identical(decisive, first)) flow.add('${pick(['同点で迎えた', 'もつれた展開で迎えた'])}${lastEv.inning}回裏、${lastEv.what}でサヨナラ勝ちを決めた。');
       if (identical(decisive, first)) flow.add('このサヨナラの一打が、試合唯一の得点だった。'.replaceAll('唯一の得点', ls == 0 ? '唯一の得点' : '決勝点'));
     } else if (!draw && decisive != null && !identical(decisive, first)) {
       final t = decisive.homeBat ? home : away;
@@ -97,8 +97,8 @@ class GameSummary {
     // 大量点のイニング
     for (var i = 0; i < innings; i++) {
       final ar = i < aIn.length ? aIn[i] : 0, hr = i < hIn.length ? hIn[i] : 0;
-      if (ar >= 4) flow.add('${i + 1}回表には${_short(away)}が打者一巡の攻撃などで${ar}点のビッグイニングを作った。');
-      if (hr >= 4) flow.add('${i + 1}回裏には${_short(home)}が一挙${hr}点を挙げた。');
+      if (ar >= 4) flow.add('${i + 1}回表には${_short(away)}が打者一巡の攻撃などで$ar点のビッグイニングを作った。');
+      if (hr >= 4) flow.add('${i + 1}回裏には${_short(home)}が一挙$hr点を挙げた。');
     }
     if (flow.isNotEmpty) paras.add(flow.join(''));
 

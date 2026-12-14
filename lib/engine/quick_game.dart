@@ -13,6 +13,8 @@ class QuickSide {
 /// 簡易の試合計算（他リーグ用）：1打席ずつ、打者（ミート・パワー・選球眼）と投手（球威・制球・球速）で結果を決める。
 ///  先発はスタミナに応じて5〜7回、そのあと中継ぎが1回ずつ、9回に3点差以内なら抑え。成績は stats(選手) に書き込む
 class QuickGame {
+  /// 選球眼 → 四球の割合（本物の試合計算と同じく、60〜70 は平均の約8%、90 は約15%）
+  static double _bbOf(int eye) => eye <= 70 ? 0.083 - (70 - eye) * 0.0006 : (eye <= 90 ? 0.083 + (eye - 70) * 0.0033 : 0.149 + (eye - 90) * 0.0015);
   final Random r;
   final PlayerStats Function(Player) stats;
   /// リーグの打高・投高の補正（安打の確率に足す）
@@ -20,6 +22,14 @@ class QuickGame {
   /// 本塁打の出やすさの補正
   final double hrAdj;
   QuickGame(this.r, this.stats, {this.hitAdj = 0, this.hrAdj = 0});
+
+  // 本物の試合計算（MatchSimulator）に合わせた係数（tool/balance/zz_quick_cmp_test.dart で NPB の選手どうしを両方で回して比べた）
+  /// 打者と投手が同じ水準のときの三振の割合（打席あたり）
+  static double soBase = 0.175;
+  /// 打者と投手が同じ水準のときの、三振・四球以外で安打になる割合
+  static double hitBase = 0.29;
+  /// 安打のうち本塁打の割合：パワー＝球威・弾道の値 63 のとき、パワー1差あたり、弾道の値 25 あたり
+  static double hrBase = 0.07, hrPowK = 0.0055, hrTrajK = 0.03;
 
   /// 戻り値：(ビジターの得点, ホームの得点)
   (int, int) play(QuickSide away, QuickSide home) {
@@ -76,34 +86,39 @@ class QuickGame {
         final ps = stats(pit);
         final off = sides[side];
         final q = (pit.pitchPower + pit.control + pit.velocityNorm) / 3.0;
-        var outs = 0, runs = 0;
+        var outs = 0, runs = 0, earnedScored = 0;
         final base = List<Player?>.filled(3, null);
+        final unearned = List<bool>.filled(3, false);
         while (outs < 3) {
           final b = off.lineup[bat[side] % off.lineup.length];
           bat[side]++;
           final s = stats(b);
-          final c = (b.contactLeft + b.contactRight) / 2.0;
-          var scored = 0;
-          void home1(Player? x) {
+          final c = b.contactVs(pit).toDouble();
+          var scored = 0, unearnedHere = 0;
+          void home1(Player? x, {bool un = false}) {
             if (x == null) return;
             scored++;
+            if (un) unearnedHere++;
             stats(x).runs++;
           }
 
-          void force() {
+          void force({bool batterUnearned = false}) {
             if (base[0] != null) {
               if (base[1] != null) {
-                home1(base[2]);
+                home1(base[2], un: unearned[2]);
                 base[2] = base[1];
+                unearned[2] = unearned[1];
               }
               base[1] = base[0];
+              unearned[1] = unearned[0];
             }
             base[0] = b;
+            unearned[0] = batterUnearned;
           }
 
           final x = r.nextDouble();
-          final pBb = (0.08 + (b.eye - 50) * 0.0009 - (pit.control - 50) * 0.0009).clamp(0.03, 0.16);
-          final pSo = (0.20 + (q - 50) * 0.0035 - (c - 50) * 0.0025).clamp(0.08, 0.38);
+          final pBb = (_bbOf(b.eye) - (pit.control - 65) * 0.0009).clamp(0.03, 0.19);
+          final pSo = (soBase - (c - q) * 0.004).clamp(0.07, 0.38); // 打者と投手の差で（本物の試合計算と同じく、能力の水準そのものには依らない）
           if (x < pBb) {
             s.walks++;
             ps.pitcherWalks++;
@@ -115,77 +130,95 @@ class QuickGame {
             outs++;
           } else {
             s.atBats++;
-            final pHit = (0.315 + hitAdj + (c - q) * 0.0032).clamp(0.18, 0.46);
+            final pHit = (hitBase + hitAdj + (c - q) * (c >= q ? 0.0045 : 0.003)).clamp(0.17, 0.44);
             if (r.nextDouble() < pHit) {
               s.hits++;
               ps.hitsAllowed++;
-              final hr = (0.075 + hrAdj + (b.power - 55) * 0.004 - (pit.pitchPower - 55) * 0.0015).clamp(0.01, 0.34);
+              final hr = (hrBase + hrAdj + (b.power - pit.pitchPower) * hrPowK + (b.trajectoryVal - 63) / 25 * hrTrajK).clamp(0.005, 0.30); // 安打のうち本塁打：パワーと投手の球威の差、弾道（本物の試合計算の結果に合わせた）
               final y = r.nextDouble();
               if (y < hr) {
                 s.homeRuns++;
                 ps.hrAllowed++;
-                base.forEach(home1);
+                for (var i = 0; i < 3; i++) {
+                  home1(base[i], un: unearned[i]);
+                }
                 home1(b);
                 base.fillRange(0, 3, null);
+                unearned.fillRange(0, 3, false);
               } else if (y < hr + 0.02 + (b.run - 50) * 0.0004) {
                 s.triples++;
-                base.forEach(home1);
+                for (var i = 0; i < 3; i++) {
+                  home1(base[i], un: unearned[i]);
+                }
                 base.fillRange(0, 3, null);
+                unearned.fillRange(0, 3, false);
                 base[2] = b;
-              } else if (y < hr + 0.22) {
+              } else if (y < hr + 0.21) {
                 s.doubles++;
-                home1(base[2]);
-                home1(base[1]);
+                home1(base[2], un: unearned[2]);
+                home1(base[1], un: unearned[1]);
                 final first = base[0];
+                final firstU = unearned[0];
                 base.fillRange(0, 3, null);
+                unearned.fillRange(0, 3, false);
                 if (first != null) {
                   if (r.nextDouble() < 0.4) {
-                    home1(first);
+                    home1(first, un: firstU);
                   } else {
                     base[2] = first;
+                    unearned[2] = firstU;
                   }
                 }
                 base[1] = b;
               } else {
-                home1(base[2]);
+                home1(base[2], un: unearned[2]);
                 final second = base[1], first = base[0];
+                final secondU = unearned[1], firstU = unearned[0];
                 base.fillRange(0, 3, null);
+                unearned.fillRange(0, 3, false);
                 if (second != null) {
                   if (r.nextDouble() < 0.6) {
-                    home1(second);
+                    home1(second, un: secondU);
                   } else {
                     base[2] = second;
+                    unearned[2] = secondU;
                   }
                 }
                 if (first != null) {
                   if (base[2] == null && r.nextDouble() < 0.3) {
                     base[2] = first;
+                    unearned[2] = firstU;
                   } else {
                     base[1] = first;
+                    unearned[1] = firstU;
                   }
                 }
                 base[0] = b;
               }
             } else if (r.nextDouble() < 0.02) {
-              force(); // 失策で出塁
+              force(batterUnearned: true); // 失策で出塁（非自責）
             } else {
               outs++;
               if (outs < 3 && base[2] != null && r.nextDouble() < 0.3) {
                 s.atBats--;
                 s.sacFlies++;
-                home1(base[2]);
+                home1(base[2], un: unearned[2]);
                 base[2] = null;
+                unearned[2] = false;
               } else if (outs < 3 && base[0] != null && r.nextDouble() < 0.12) {
                 outs++; // 併殺
                 s.gidp++;
                 base[0] = null;
+                unearned[0] = false;
               }
             }
           }
           if (scored > 0) {
             s.rbi += scored;
             runs += scored;
-            ps.earnedRuns += scored;
+            final er = scored - unearnedHere;
+            earnedScored += er;
+            ps.earnedRuns += er;
             runsBy[pit.id] = (runsBy[pit.id] ?? 0) + scored;
           }
           if (inning >= 9 && side == 1 && score[1] + runs > score[0]) break; // サヨナラ
@@ -194,13 +227,16 @@ class QuickGame {
             if (r.nextDouble() < (0.65 + (rn.run - 60) * 0.01).clamp(0.5, 0.9)) {
               stats(rn).stolenBases++;
               base[1] = rn;
+              unearned[1] = unearned[0];
             } else {
               stats(rn).caughtStealing++;
               outs++;
             }
             base[0] = null;
+            unearned[0] = false;
           }
         }
+        final _ = earnedScored;
         outsBy[pit.id] = (outsBy[pit.id] ?? 0) + outs;
         ps.inningsPitched += outs;
         score[side] += runs;

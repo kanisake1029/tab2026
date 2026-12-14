@@ -216,7 +216,7 @@ class _ScoutReportState extends State<ScoutReport> {
           Container(width: 3, height: 13, color: _ink),
           const SizedBox(width: 5),
           Expanded(child: Text(s, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900, color: _ink))),
-          if (trailing != null) trailing,
+          ?trailing,
         ]),
       );
 
@@ -348,7 +348,7 @@ class _ScoutReportState extends State<ScoutReport> {
       ('身長', Text('${p.height}cm')),
       ('体重', Text('${p.weight}kg')),
       if (ot == null) ('入団', Text(draft[p.draftType] ?? p.draftType)),
-      ('プロ', Text('${_displayProYears}年目')),
+      ('プロ', Text('$_displayProYears年目')),
       ('出身', Text(p.nationality == '海外' ? (p.origin.isEmpty ? '海外' : p.origin) : (p.birthplace.isNotEmpty ? p.birthplace : p.nationality))),
       if (ot == null && p.nationality == '海外') ('枠', Text(p.foreignSlot ? '外国人枠' : '日本人扱い')),
       if (ot != null) ('リーグ', Text(OtherLeagueEngine.leagues[ot.leagueId]?.name ?? '')),
@@ -750,7 +750,7 @@ class _ScoutReportState extends State<ScoutReport> {
             for (final h in hist) {
               final s = _farm ? h.$4 : h.$3;
               known.add(h.$3);
-              if (s.games == 0 && s.pitchApps == 0) continue;
+              if (s.games == 0 && s.pitchApps == 0 && _mode != '1軍') continue;
               rows.add(_cells('${h.$1}', _teamName(h.$2, initial: true), s));
               total.add(s);
             }
@@ -770,7 +770,9 @@ class _ScoutReportState extends State<ScoutReport> {
               final firstY = sy - estYears.length;
               final tid = t?.id ?? '';
               for (var i = 0; i < estYears.length; i++) {
-                rows.add(_cells('${firstY + i}', '${_teamName(tid, initial: true)}*', estYears[i]));
+                final y = firstY + i;
+                if (y >= 2026) continue;
+                rows.add(_cells('$y', '${_teamName(tid, initial: true)}*', estYears[i]));
                 total.add(estYears[i]);
               }
             }
@@ -788,7 +790,8 @@ class _ScoutReportState extends State<ScoutReport> {
             total.add(st);
           }
           final hasSyAbroad = _otherTeam != null && p.abroad.any((l) => l.startsWith('$sy'));
-          if ((now.games > 0 || now.pitchApps > 0) && !closed && !hasSyAbroad) {
+          final showZeroCur1G = _otherTeam == null && !isOpen && !closed && _mode == '1軍' && t != null;
+          if ((now.games > 0 || now.pitchApps > 0 || showZeroCur1G) && !closed && !hasSyAbroad) {
             final curTeamLabel = _otherTeam != null
                 ? _otherTableTeam
                 : (t == null ? '−' : _teamName([...p.seasonTeams, t.id].join('/'), initial: true));
@@ -808,7 +811,7 @@ class _ScoutReportState extends State<ScoutReport> {
           final cols = _cols;
           final totalRow = rows.length > 1 || (!_farm && _mode != '3軍') ? _cells('通算', '', total) : null;
           if (rows.isEmpty) {
-            return Padding(padding: const EdgeInsets.all(8), child: Text('${_mode}の成績はありません', style: const TextStyle(fontSize: 11.5, color: _sub)));
+            return Padding(padding: const EdgeInsets.all(8), child: Text('$_modeの成績はありません', style: const TextStyle(fontSize: 11.5, color: _sub)));
           }
           const rates = {'打率', '得点圏', '出塁率', '長打率', 'OPS', '防御率', 'WHIP', '守備率', '阻止率'};
           double wOf(String h) => h == '守備位置（イニング）' ? 200 : (rates.contains(h) ? 38 : (h.length <= 2 ? 38 : (h.length == 3 ? 40 : 46)));
@@ -1039,7 +1042,7 @@ class _ScoutReportState extends State<ScoutReport> {
     final sy = app.startYear as int;
     if (_otherTeam != null) {
       final startY = CareerPath.proStartYear(p, sy, inOtherLeague: true, knownProYears: [for (final y in pre) y.year, for (final h in hist) h.$1]);
-      return '$startY年 プロ入り　プロ${_displayProYears}年目（$_otherLabel）${p.origin.isNotEmpty ? '　${p.origin}出身' : ''}';
+      return '$startY年 プロ入り　プロ$_displayProYears年目（$_otherLabel）${p.origin.isNotEmpty ? '　${p.origin}出身' : ''}';
     }
     final entry = sy - p.proYears + 1;
     final teamId = pre.isNotEmpty ? pre.first.teamId : (hist.isNotEmpty ? hist.first.$2.split('/').first : (_team?.id ?? ''));
@@ -1056,12 +1059,11 @@ class _ScoutReportState extends State<ScoutReport> {
       return '${p.draftInfo}　プロ${p.proYears}年目${p.origin.isNotEmpty ? '　${p.origin}出身' : ''}';
     }
     if (p.nationality == '海外') return '$entry年 来日・$tnに入団（推定）　プロ${p.proYears}年目';
-    // 推定のドラフト順位：入団時の能力が高いほど上位（選手ごとに毎回同じ）
+    // 推定のドラフト順位：入団時の能力が高いほど上位（支配下のみ）
     final base = p.baseline['ovr'] ?? p.ovr;
     final rnd = Random(p.id.hashCode ^ 0xd4af);
     final round = (1 + ((76 - base) / 6).round() + rnd.nextInt(3) - 1).clamp(1, 8);
-    final rank = p.ikusei ? '育成${(round - 2).clamp(1, 6)}位' : '$round位';
-    return '${entry - 1}年ドラフト$rankで$tnへ入団。（FA${p.faNeed}年）　プロ${p.proYears}年目';
+    return '${entry - 1}年ドラフト$round位で$tnへ入団。（FA${p.faNeed}年）　プロ${p.proYears}年目';
   }
 
   // ---------------- フォーム・道具タブ ----------------

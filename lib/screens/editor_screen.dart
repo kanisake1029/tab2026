@@ -15,7 +15,7 @@ class EditorScreen extends StatefulWidget {
   final AppState appState;
   /// 設定・編集メニューの右側に埋め込むときは true（戻るボタンを出さない）
   final bool embedded;
-  const EditorScreen({Key? key, required this.appState, this.embedded = false}) : super(key: key);
+  const EditorScreen({super.key, required this.appState, this.embedded = false});
 
   @override
   State<EditorScreen> createState() => _EditorScreenState();

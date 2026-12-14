@@ -37,7 +37,7 @@ class FarmEngine {
   static bool isAvailable(Player p) => !p.isInjuredOut && (_relaxed || p.energyRatio >= 0.25);
   static bool _relaxed = false; // 人数が足りないときは、疲れている選手も出す
 
-  static double _hitScore(Player p) => p.contactLeft * 0.25 + p.contactRight * 0.25 + p.power * 0.3 + p.eye * 0.2;
+  static double _hitScore(Player p) => p.contact * 0.5 + p.power * 0.3 + p.eye * 0.2;
 
   static double _posScore(Player p, String pos) {
     var s = p.ovr + fieldingAt(p, pos) * 0.5;

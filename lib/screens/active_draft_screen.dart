@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import '../engine/roster_engine.dart';
 import '../engine/transfer_engine.dart';
 import '../models/player.dart';
 import '../models/team.dart';
@@ -129,6 +130,7 @@ class _ActiveDraftScreenState extends State<ActiveDraftScreen> {
         picked: _picked,
         lost: _lost,
         takenPlayerIds: _takenIds,
+        moves: _moves,
       );
       final p = app.pickActiveDraftCpu(me, cands);
       _recordPick(me, p);
@@ -478,7 +480,9 @@ class _ActiveDraftScreenState extends State<ActiveDraftScreen> {
       picked: _picked,
       lost: _lost,
       takenPlayerIds: _takenIds,
+      moves: _moves,
     );
+    final full = RosterEngine.shihaikaCount(me) >= RosterEngine.maxShihaika;
     final filtered = validCands.where(_matchPos).toList()..sort((a, b) => b.ovr.compareTo(a.ovr));
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -498,7 +502,8 @@ class _ActiveDraftScreenState extends State<ActiveDraftScreen> {
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
         child: Text(
-          'あなたの番（${teamShort(me)}）：まだ選手を指名されていない球団から1名選んでください',
+          'あなたの番（${teamShort(me)}）：まだ選手を指名されていない球団から1名選んでください'
+          '${full ? '（支配下が70人のため、上限を超える選手は出ません）' : ''}',
           style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: Color(0xFF15803D)),
         ),
       ),

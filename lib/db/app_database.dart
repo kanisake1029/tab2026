@@ -5,6 +5,7 @@ import 'package:drift_flutter/drift_flutter.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import '../utils/codec_utils.dart';
 
 part 'app_database.g.dart';
 
@@ -162,29 +163,56 @@ class AppDatabase extends _$AppDatabase {
 
   static String _bakName(int slot, int gen) => 'slot${slot}_$gen';
 
-  /// 今の保存を、詰めた形で控えに残す（古い控えは1つずつ繰り下げ、3世代まで）。失敗しても保存は続ける
+  /// 今の保存を、可逆圧縮（.sqlite.gz）した形で控えに残す（古い控えは1つずつ繰り下げ、3世代まで）。
+  /// 先に一時ファイルへ作成・圧縮してからローテーションするため、途中失敗しても既存の控えを壊さない。
   Future<bool> backupSlot({required String label, required String gameDate, String summary = ''}) async {
     if (!fileBacked) return false;
+    File? tmpRaw;
+    File? tmpGz;
     try {
       final dir = await _backupDir();
       File f(int g, String ext) => File(p.join(dir.path, '${_bakName(slot, g)}.$ext'));
+      tmpRaw = File(p.join(dir.path, 'slot${slot}_tmp.sqlite'));
+      tmpGz = File(p.join(dir.path, 'slot${slot}_tmp.sqlite.gz'));
+      if (await tmpRaw.exists()) await tmpRaw.delete();
+      if (await tmpGz.exists()) await tmpGz.delete();
+      await customStatement('VACUUM INTO ?', [tmpRaw.path]);
+      final compressed = LosslessCodec.encodeBytes(await tmpRaw.readAsBytes());
+      await tmpGz.writeAsBytes(compressed, flush: true);
+      await tmpRaw.delete();
+      tmpRaw = null;
+
       for (var g = backupGenerations - 1; g >= 0; g--) {
-        for (final ext in const ['sqlite', 'json']) {
+        for (final ext in const ['sqlite.gz', 'sqlite', 'json']) {
           final src = f(g, ext);
           if (!await src.exists()) continue;
           if (g == backupGenerations - 1) {
             await src.delete();
           } else {
-            await src.rename(f(g + 1, ext).path);
+            final dst = f(g + 1, ext);
+            if (await dst.exists()) await dst.delete();
+            await src.rename(dst.path);
           }
         }
       }
-      final dest = f(0, 'sqlite');
-      await customStatement('VACUUM INTO ?', [dest.path]);
-      await f(0, 'json').writeAsString(jsonEncode({'label': label, 'gameDate': gameDate, 'savedAt': DateTime.now().toIso8601String(), 'bytes': await dest.length(), 'summary': summary}));
+      final dest = f(0, 'sqlite.gz');
+      if (await dest.exists()) await dest.delete();
+      await tmpGz.rename(dest.path);
+      tmpGz = null;
+      await f(0, 'json').writeAsString(jsonEncode({
+        'label': label,
+        'gameDate': gameDate,
+        'savedAt': DateTime.now().toIso8601String(),
+        'bytes': await dest.length(),
+        'summary': summary,
+      }));
       return true;
     } catch (e) {
       debugPrint('BACKUP ERROR: $e');
+      try {
+        if (tmpRaw != null && await tmpRaw.exists()) await tmpRaw.delete();
+        if (tmpGz != null && await tmpGz.exists()) await tmpGz.delete();
+      } catch (_) {}
       return false;
     }
   }
@@ -202,6 +230,14 @@ class AppDatabase extends _$AppDatabase {
     }
   }
 
+  static Future<File?> _findBackupDataFile(Directory dir, String base) async {
+    final gz = File(p.join(dir.path, '$base.sqlite.gz'));
+    if (await gz.exists()) return gz;
+    final raw = File(p.join(dir.path, '$base.sqlite'));
+    if (await raw.exists()) return raw;
+    return null;
+  }
+
   /// その枠の控えの一覧（新しい順。復元の直前の状態があれば最後に）
   static Future<List<BackupInfo>> listBackups(int slot) async {
     if (kIsWeb) return const [];
@@ -209,15 +245,17 @@ class AppDatabase extends _$AppDatabase {
     try {
       final dir = await _backupDir();
       for (var g = 0; g < backupGenerations; g++) {
-        final m = File(p.join(dir.path, '${_bakName(slot, g)}.json'));
-        final s = File(p.join(dir.path, '${_bakName(slot, g)}.sqlite'));
-        if (!await m.exists() || !await s.exists()) continue;
+        final base = _bakName(slot, g);
+        final m = File(p.join(dir.path, '$base.json'));
+        final s = await _findBackupDataFile(dir, base);
+        if (!await m.exists() || s == null) continue;
         final j = jsonDecode(await m.readAsString()) as Map<String, dynamic>;
         out.add(BackupInfo(slot, g, '${j['label'] ?? ''}', '${j['gameDate'] ?? ''}', DateTime.tryParse('${j['savedAt']}') ?? DateTime.now(), await s.length(), '${j['summary'] ?? ''}'));
       }
-      final m = File(p.join(dir.path, 'slot${slot}_undo.json'));
-      final s = File(p.join(dir.path, 'slot${slot}_undo.sqlite'));
-      if (await m.exists() && await s.exists()) {
+      final undoBase = 'slot${slot}_undo';
+      final m = File(p.join(dir.path, '$undoBase.json'));
+      final s = await _findBackupDataFile(dir, undoBase);
+      if (await m.exists() && s != null) {
         final j = jsonDecode(await m.readAsString()) as Map<String, dynamic>;
         out.add(BackupInfo(slot, -1, '復元の直前の状態', '${j['gameDate'] ?? ''}', DateTime.tryParse('${j['savedAt']}') ?? DateTime.now(), await s.length(), '${j['summary'] ?? ''}'));
       }
@@ -233,14 +271,21 @@ class AppDatabase extends _$AppDatabase {
     try {
       final dir = await _backupDir();
       final live = File(p.join(await _docsPath(), '${_name(b.slot)}.sqlite'));
-      final src = File(p.join(dir.path, b.gen < 0 ? 'slot${b.slot}_undo.sqlite' : '${_bakName(b.slot, b.gen)}.sqlite'));
-      if (!await src.exists()) return false;
+      final base = b.gen < 0 ? 'slot${b.slot}_undo' : _bakName(b.slot, b.gen);
+      final src = await _findBackupDataFile(dir, base);
+      if (src == null) return false;
       final tmp = File('${live.path}.restore');
-      await src.copy(tmp.path); // 先に別名へ。途中で失敗しても今のデータは変えない
+      if (src.path.endsWith('.gz')) {
+        await tmp.writeAsBytes(LosslessCodec.decodeBytes(await src.readAsBytes()), flush: true);
+      } else {
+        await src.copy(tmp.path); // 先に別名へ。途中で失敗しても今のデータは変えない
+      }
       if (await live.exists()) {
-        final undo = File(p.join(dir.path, 'slot${b.slot}_undo.sqlite'));
         if (b.gen >= 0) {
-          await live.copy(undo.path);
+          final undoGz = File(p.join(dir.path, 'slot${b.slot}_undo.sqlite.gz'));
+          final undoRaw = File(p.join(dir.path, 'slot${b.slot}_undo.sqlite'));
+          await undoGz.writeAsBytes(LosslessCodec.encodeBytes(await live.readAsBytes()), flush: true);
+          if (await undoRaw.exists()) await undoRaw.delete();
           await File(p.join(dir.path, 'slot${b.slot}_undo.json')).writeAsString(jsonEncode({'gameDate': currentGameDate, 'savedAt': DateTime.now().toIso8601String(), 'summary': currentSummary}));
         }
         await live.delete();
@@ -279,16 +324,24 @@ class AppDatabase extends _$AppDatabase {
         },
       );
 
+  static const _pitchArcPrefix = 'pitchArc_';
+
   Future<String?> getKv(String key) async {
     final r = await (select(kvEntries)..where((t) => t.key.equals(key))).getSingleOrNull();
-    return r?.value;
+    return r == null ? null : LosslessCodec.decodeText(r.value);
   }
 
   Future<void> deleteKv(String key) => (delete(kvEntries)..where((t) => t.key.equals(key))).go();
 
-  /// 変わった候補だけ書き込み、無くなった候補は消す
+  /// 変わった候補だけ書き込み、無くなった候補は消す（可逆圧縮保存）
   Future<void> syncProspects(List<ProspectRowsCompanion> changed, List<String> allIds) => transaction(() async {
-        if (changed.isNotEmpty) await batch((b) => b.insertAllOnConflictUpdate(prospectRows, changed));
+        if (changed.isNotEmpty) {
+          final compressed = [
+            for (final c in changed)
+              c.json.present ? c.copyWith(json: Value(LosslessCodec.encodeText(c.json.value))) : c,
+          ];
+          await batch((b) => b.insertAllOnConflictUpdate(prospectRows, compressed));
+        }
         if (allIds.isEmpty) {
           await delete(prospectRows).go();
         } else {
@@ -296,97 +349,220 @@ class AppDatabase extends _$AppDatabase {
         }
       });
 
-  Future<List<ProspectRow>> loadProspectRows() => (select(prospectRows)..orderBy([(t) => OrderingTerm.asc(t.sort)])).get();
+  Future<List<ProspectRow>> loadProspectRows() async {
+    final rows = await (select(prospectRows)..orderBy([(t) => OrderingTerm.asc(t.sort)])).get();
+    return [for (final r in rows) LosslessCodec.isCompressed(r.json) ? r.copyWith(json: LosslessCodec.decodeText(r.json)) : r];
+  }
 
   Future<void> setKv(String key, String value) =>
-      into(kvEntries).insertOnConflictUpdate(KvEntriesCompanion.insert(key: key, value: value));
+      into(kvEntries).insertOnConflictUpdate(KvEntriesCompanion.insert(key: key, value: LosslessCodec.encodeText(value)));
 
   Future<void> setKvBatch(Map<String, String> entries) async {
     if (entries.isEmpty) return;
     await batch((b) {
       b.insertAllOnConflictUpdate(kvEntries, [
-        for (final e in entries.entries) KvEntriesCompanion.insert(key: e.key, value: e.value),
+        for (final e in entries.entries) KvEntriesCompanion.insert(key: e.key, value: LosslessCodec.encodeText(e.value)),
       ]);
     });
   }
 
   Future<Map<String, String>> allKv() async {
     final rows = await select(kvEntries).get();
-    return {for (final r in rows) r.key: r.value};
+    return {
+      for (final r in rows)
+        if (!r.key.startsWith(_pitchArcPrefix)) r.key: LosslessCodec.decodeText(r.value),
+    };
   }
 
-  /// チームを丸ごと入れ替える
-  Future<void> saveTeams(List<MapEntry<String, String>> idJson) => transaction(() async {
-        await delete(teamRows).go();
-        await batch((b) {
-          b.insertAll(teamRows, [
-            for (var i = 0; i < idJson.length; i++) TeamRowsCompanion.insert(id: idJson[i].key, sort: i, json: idJson[i].value),
-          ]);
-        });
-      });
-
-  /// 変わったチームだけ書き込み、無くなったチームは消す
+  /// 変わったチームだけ書き込み、無くなったチームは消す（可逆圧縮保存）
   Future<void> syncTeams(List<TeamRowsCompanion> changed, List<String> allIds) => transaction(() async {
-        if (changed.isNotEmpty) await batch((b) => b.insertAllOnConflictUpdate(teamRows, changed));
+        if (changed.isNotEmpty) {
+          final compressed = [
+            for (final c in changed)
+              c.json.present ? c.copyWith(json: Value(LosslessCodec.encodeText(c.json.value))) : c,
+          ];
+          await batch((b) => b.insertAllOnConflictUpdate(teamRows, compressed));
+        }
         await (delete(teamRows)..where((t) => t.id.isNotIn(allIds))).go();
       });
 
   Future<List<String>> loadTeamJsons() async {
     final rows = await (select(teamRows)..orderBy([(t) => OrderingTerm.asc(t.sort)])).get();
-    return rows.map((r) => r.json).toList();
+    return rows.map((r) => LosslessCodec.decodeText(r.json)).toList();
   }
 
-  /// そのシーズンの全試合を入れ替える（日程を作り直したとき）
+  /// そのシーズンの全試合を入れ替える（日程を作り直したとき・可逆圧縮保存）
   Future<void> replaceMatches(int season, Map<int, String> jsons, Map<int, bool> played) => transaction(() async {
         await (delete(matchRows)..where((t) => t.season.equals(season))).go();
         await batch((b) {
           b.insertAll(matchRows, [
-            for (final e in jsons.entries) MatchRowsCompanion.insert(season: season, idx: e.key, played: Value(played[e.key] ?? false), json: e.value),
+            for (final e in jsons.entries)
+              MatchRowsCompanion.insert(season: season, idx: e.key, played: Value(played[e.key] ?? false), json: LosslessCodec.encodeText(e.value)),
           ]);
         });
       });
 
-  /// 結果が付いた試合だけ上書きする
+  /// 結果が付いた試合だけ上書きする（可逆圧縮保存）
   Future<void> upsertMatches(int season, Map<int, String> idxJson, Map<int, bool> played) => transaction(() async {
         await batch((b) {
           b.insertAllOnConflictUpdate(matchRows, [
-            for (final e in idxJson.entries) MatchRowsCompanion.insert(season: season, idx: e.key, played: Value(played[e.key] ?? true), json: e.value),
+            for (final e in idxJson.entries)
+              MatchRowsCompanion.insert(season: season, idx: e.key, played: Value(played[e.key] ?? true), json: LosslessCodec.encodeText(e.value)),
           ]);
         });
       });
 
-  Future<List<MatchRow>> loadMatchRows(int season) => (select(matchRows)
-        ..where((t) => t.season.equals(season))
-        ..orderBy([(t) => OrderingTerm.asc(t.idx)]))
-      .get();
+  Future<List<MatchRow>> loadMatchRows(int season) async {
+    final rows = await (select(matchRows)
+          ..where((t) => t.season.equals(season))
+          ..orderBy([(t) => OrderingTerm.asc(t.idx)]))
+        .get();
+    return [for (final r in rows) LosslessCodec.isCompressed(r.json) ? r.copyWith(json: LosslessCodec.decodeText(r.json)) : r];
+  }
 
   Future<void> savePitches(List<PitchRowsCompanion> rows) => transaction(() async {
         await batch((b) => b.insertAllOnConflictUpdate(pitchRows, rows));
       });
 
-  /// シーズンの1球ごとの記録をすべて（対戦成績の集計に使う）
-  Future<List<PitchRow>> loadSeasonPitches(int season) => (select(pitchRows)..where((t) => t.season.equals(season))).get();
+  static String _packPitchRows(List<PitchRow> rows) {
+    final strings = <String>[];
+    final idx = <String, int>{};
+    int intern(String s) => idx.putIfAbsent(s, () {
+          strings.add(s);
+          return strings.length - 1;
+        });
+    final packed = [
+      for (final r in rows)
+        [
+          r.seq,
+          r.paIndex,
+          r.pitchNo,
+          r.battingHome ? 1 : 0,
+          intern(r.batter),
+          intern(r.batterHand),
+          intern(r.pitcher),
+          intern(r.pitchName),
+          r.speed,
+          r.x,
+          r.z,
+          r.inZone ? 1 : 0,
+          r.balls,
+          r.strikes,
+          intern(r.result),
+          intern(r.contact),
+          r.landX,
+          r.landY,
+          r.launch,
+          intern(r.fielder),
+          intern(r.outcome),
+          intern(r.playCode),
+          r.breakDX,
+          r.breakDY,
+        ],
+    ];
+    return LosslessCodec.encodeText(jsonEncode({'v': 1, 's': strings, 'r': packed}), minBytes: 0);
+  }
 
-  Future<List<PitchRow>> loadPitches(int season, int matchIdx) => (select(pitchRows)
-        ..where((t) => t.season.equals(season) & t.matchIdx.equals(matchIdx))
-        ..orderBy([(t) => OrderingTerm.asc(t.seq)]))
-      .get();
+  static List<PitchRow> _unpackPitchRows(int season, int matchIdx, String stored) {
+    final m = jsonDecode(LosslessCodec.decodeText(stored)) as Map<String, dynamic>;
+    final strings = [for (final s in m['s'] as List) '$s'];
+    final rows = m['r'] as List;
+    return [
+      for (final raw in rows)
+        () {
+          final a = raw as List;
+          return PitchRow(
+            season: season,
+            matchIdx: matchIdx,
+            seq: (a[0] as num).toInt(),
+            paIndex: (a[1] as num).toInt(),
+            pitchNo: (a[2] as num).toInt(),
+            battingHome: a[3] == 1,
+            batter: strings[(a[4] as num).toInt()],
+            batterHand: strings[(a[5] as num).toInt()],
+            pitcher: strings[(a[6] as num).toInt()],
+            pitchName: strings[(a[7] as num).toInt()],
+            speed: (a[8] as num).toDouble(),
+            x: (a[9] as num).toDouble(),
+            z: (a[10] as num).toDouble(),
+            inZone: a[11] == 1,
+            balls: (a[12] as num).toInt(),
+            strikes: (a[13] as num).toInt(),
+            result: strings[(a[14] as num).toInt()],
+            contact: strings[(a[15] as num).toInt()],
+            landX: (a[16] as num?)?.toDouble(),
+            landY: (a[17] as num?)?.toDouble(),
+            launch: (a[18] as num?)?.toDouble(),
+            fielder: strings[(a[19] as num).toInt()],
+            outcome: strings[(a[20] as num).toInt()],
+            playCode: strings[(a[21] as num).toInt()],
+            breakDX: (a[22] as num).toDouble(),
+            breakDY: (a[23] as num).toDouble(),
+          );
+        }(),
+    ];
+  }
+
+  /// シーズンの1球ごとの記録をすべて（生の行＋可逆圧縮アーカイブの両方から復元）
+  Future<List<PitchRow>> loadSeasonPitches(int season) async {
+    final live = await (select(pitchRows)..where((t) => t.season.equals(season))).get();
+    final prefix = '$_pitchArcPrefix${season}_';
+    final arcs = await (select(kvEntries)..where((t) => t.key.like('$prefix%'))).get();
+    if (arcs.isEmpty) return live;
+    final out = List<PitchRow>.of(live);
+    for (final a in arcs) {
+      final mid = int.tryParse(a.key.substring(prefix.length));
+      if (mid == null) continue;
+      out.addAll(_unpackPitchRows(season, mid, a.value));
+    }
+    return out;
+  }
+
+  Future<List<PitchRow>> loadPitches(int season, int matchIdx) async {
+    final live = await (select(pitchRows)
+          ..where((t) => t.season.equals(season) & t.matchIdx.equals(matchIdx))
+          ..orderBy([(t) => OrderingTerm.asc(t.seq)]))
+        .get();
+    if (live.isNotEmpty) return live;
+    final arc = await (select(kvEntries)..where((t) => t.key.equals('$_pitchArcPrefix${season}_$matchIdx'))).getSingleOrNull();
+    if (arc == null) return const [];
+    return _unpackPitchRows(season, matchIdx, arc.value);
+  }
 
   /// 以前の記録：ゾーンの内外を、画面の枠（±1）と同じ基準で付け直す
   Future<void> refreshPitchZones() => customStatement('UPDATE pitch_rows SET in_zone = (abs(x) <= 1 AND abs(z) <= 1)');
 
-  /// 終わったシーズンを要約だけにする：試合の実況テキストを外す（スコア・ボックススコアは残す）。
-  ///  1球ごとの記録は keepPitchSeasons シーズンぶん（終わったシーズンを含む）残し、それより古いものを消す
+  /// 終わったシーズンを可逆圧縮で保存する：
+  ///  - 1球ごとの記録は削除せず、試合単位の文字列テーブル＋Gzip アーカイブへ可逆圧縮する
+  ///  - 試合の実況・投球ログ（playByPlay / pitchByPitch）も削除せず、MatchRows.json を Gzip 可逆圧縮する
   Future<void> compactSeason(int season, {int keepPitchSeasons = 2}) => transaction(() async {
-        await (delete(pitchRows)..where((t) => t.season.isSmallerOrEqualValue(season - keepPitchSeasons))).go();
+        final archiveUpTo = season - keepPitchSeasons;
+        final oldPitches = await (select(pitchRows)
+              ..where((t) => t.season.isSmallerOrEqualValue(archiveUpTo))
+              ..orderBy([(t) => OrderingTerm.asc(t.season), (t) => OrderingTerm.asc(t.matchIdx), (t) => OrderingTerm.asc(t.seq)]))
+            .get();
+        if (oldPitches.isNotEmpty) {
+          final grouped = <(int, int), List<PitchRow>>{};
+          for (final r in oldPitches) {
+            grouped.putIfAbsent((r.season, r.matchIdx), () => []).add(r);
+          }
+          await batch((b) {
+            for (final e in grouped.entries) {
+              final (s, mid) = e.key;
+              b.insertAllOnConflictUpdate(kvEntries, [
+                KvEntriesCompanion.insert(key: '$_pitchArcPrefix${s}_$mid', value: _packPitchRows(e.value)),
+              ]);
+            }
+          });
+          await (delete(pitchRows)..where((t) => t.season.isSmallerOrEqualValue(archiveUpTo))).go();
+        }
         final rows = await (select(matchRows)..where((t) => t.season.isSmallerOrEqualValue(season))).get();
         await batch((b) {
           for (final r in rows) {
-            if (!r.json.contains('"playByPlay":[') && !r.json.contains('"pitchByPitch":[')) continue;
-            final m = jsonDecode(r.json) as Map<String, dynamic>;
-            m['playByPlay'] = null;
-            m['pitchByPitch'] = null;
-            b.update(matchRows, MatchRowsCompanion(json: Value(jsonEncode(m))), where: (t) => t.season.equals(r.season) & t.idx.equals(r.idx));
+            if (LosslessCodec.isCompressed(r.json)) continue;
+            final compressed = LosslessCodec.encodeText(r.json);
+            if (compressed == r.json) continue;
+            b.update(matchRows, MatchRowsCompanion(json: Value(compressed)), where: (t) => t.season.equals(r.season) & t.idx.equals(r.idx));
           }
         });
       });
@@ -396,7 +572,7 @@ class AppDatabase extends _$AppDatabase {
         await delete(seasonRecords).go();
         await delete(pitchRows).go();
         await delete(matchRows).go();
-        for (final p in const ['awards_', 'summary_', 'standings_', 'monthlyMvp_', 'chron_', 'news_']) {
+        for (final p in const ['awards_', 'summary_', 'standings_', 'monthlyMvp_', 'chron_', 'news_', _pitchArcPrefix]) {
           await (delete(kvEntries)..where((t) => t.key.like('$p%'))).go();
         }
       });

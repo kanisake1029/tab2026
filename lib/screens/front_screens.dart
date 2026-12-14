@@ -69,7 +69,7 @@ class _FacilityTabState extends State<FacilityTab> {
     return ListView(padding: const EdgeInsets.fromLTRB(10, 12, 10, 24), children: [
       _card('球団の資金　${_oku(f.funds)}', [
         Text('施設の維持費 年${_oku(up)}（毎月の支出に入ります）', style: const TextStyle(fontSize: 12.5, color: _sub)),
-      ], note: '黒字の資金を施設に投じると、練習・回復・スカウト・集客に永く効きます。施設はいつでも改修でき、Lv が上がるほど維持費もかかります。'),
+      ], note: '黒字の資金を施設に投じると、練習・回復・スカウト・集客に効きます。施設はいつでも改修できますが、シーズンが終わるごとに、全球団のすべての施設が 1 Lv 下がります。'),
       _card('球団施設・テクノロジー投資', [
         for (final fac in FacilityEngine.all) _facRow(fac, f.fac(fac.key), f.funds),
       ]),
@@ -92,6 +92,8 @@ class _FacilityTabState extends State<FacilityTab> {
     ]);
   }
 
+  static String _signed(double v) => v.abs() < 0.05 ? '±0' : '${v > 0 ? '+' : '−'}${v.abs().toStringAsFixed(1)}';
+
   Widget _facRow(Facility fac, int lv, int funds) {
     final cost = FacilityEngine.nextCost(fac.key, lv);
     return Padding(
@@ -104,6 +106,8 @@ class _FacilityTabState extends State<FacilityTab> {
           Text('Lv$lv', style: const TextStyle(fontWeight: FontWeight.w900)),
         ]),
         Text(fac.effect, style: const TextStyle(fontSize: 12, color: _sub, height: 1.5)),
+        if (fac.key == 'bio')
+          Text('リーグ平均 Lv${FacilityEngine.leagueBio.toStringAsFixed(1)}　いまの効果 ${_signed((FacilityEngine.labEffect(lv) - 1) * 100)}%', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
         Align(
           alignment: Alignment.centerRight,

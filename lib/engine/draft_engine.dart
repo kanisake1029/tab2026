@@ -10,6 +10,7 @@ import '../utils/name_pool.dart';
 import 'roster_engine.dart';
 import 'coach_engine.dart';
 import 'growth_curve.dart';
+import 'growth_engine.dart';
 
 /// ドラフト候補の生成・スカウトの調査・CPU の評価・ドラフト会議の進行
 class DraftEngine {
@@ -23,10 +24,10 @@ class DraftEngine {
   static const indepRename = {'ブルーウェーブス': 'ブルーリバーズ', 'スターズ': 'ステラーズ', 'ホークアイズ': 'オウルズ', 'マリーンズ': 'シーガルズ', 'レッドウィングス': 'レッドフォックス'};
   static String renameIndep(String s) {
     var out = s;
-    // 以前の名前は「地名（漢字）＋名前」。カタカナが前に付くもの（他リーグの「ブルースターズ」など）は別の球団なので変えない
-    indepRename.forEach((a, b) => out = out.replaceAll(RegExp('(?<![ァ-ヶー])$a'), b));
+    // 以前の名前は「地名（漢字）＋名前」。カタカナや「・」が前に付くもの（他リーグの「ブルースターズ」「シンシナティ・スターズ」など）は別の球団なので変えない
+    indepRename.forEach((a, b) => out = out.replaceAll(RegExp('(?<![ァ-ヶー・])$a'), b));
     // 以前の置き換えで誤って変わった他リーグの球団名（ブルーステラーズ → ブルースターズ）を戻す
-    out = out.replaceAll(RegExp('(?<=[ァ-ヶー])ステラーズ'), 'スターズ');
+    out = out.replaceAll(RegExp('(?<=[ァ-ヶー・])ステラーズ'), 'スターズ');
     return out;
   }
 
@@ -48,7 +49,7 @@ class DraftEngine {
     final mainCats = [...List.filled(46, '高校'), ...List.filled(48, '大学'), ...List.filled(20, '社会人'), ...List.filled(6, '独立')]..shuffle(r);
     for (var i = 0; i < mainCount; i++) {
       final tier = i < 12 ? 2 : (i < 40 ? 1 : 0); // 目玉12人・上位28人・その他
-      out.add(_make(r, year, 'D${year}_${n++}', mainCats[i], tier: tier, ikusei: false));
+      out.add(_make(r, year, 'D${year}_${n++}', mainCats[i], tier: tier, ikusei: false, fit: true));
     }
     // 二刀流の候補：数年に一度（3割ほどの年に1人）。上位の高校・大学の野手を、投手としても力のある選手にする
     if (r.nextDouble() < 0.3) {
@@ -78,16 +79,71 @@ class DraftEngine {
 
   /// アマチュア（独立リーグなど）の選手を1人作る（他リーグの日本独立リーグにも使う）
   /// 力の段階（2 目玉・1 上位・0 中位・-1 育成級）を決めて1人作る。支配下・育成は分けない（育成級も一覧は同じ）
-  static Prospect makeTier(Random r, int year, String id, String cat, int tier) => _make(r, year, id, cat, tier: tier, ikusei: tier < 0)..ikuseiTier = false;
+  static Prospect makeTier(Random r, int year, String id, String cat, int tier) => _make(r, year, id, cat, tier: tier, ikusei: tier < 0, fit: true)..ikuseiTier = false;
+
+  /// 支配下で指名されるアマチュアの総合力の範囲。これを超える選手は「何年に1人」の怪物（makeStar）だけ
+  static const ovrLo = 50, ovrHi = 74;
+
+  /// 範囲の端へなだらかに寄せた総合力（端に固まらないように）
+  static int squeeze(int ovr, {bool low = true}) {
+    if (ovr > 69) return (69 + 5.4 * (1 - exp(-(ovr - 69) / 5.4))).round().clamp(0, ovrHi);
+    if (low && ovr < 56) return (56 - 6.4 * (1 - exp(-(56 - ovr) / 6.4))).round().clamp(ovrLo, 99);
+    return ovr;
+  }
+
+  /// 総合力が target になるまで、能力を1つずつ（どれを動かすかは乱数で）上げ下げする。得意・不得意の形は残る
+  ///  hi：動かしてよい上限（高いほうに偏りすぎないように）
+  static void fitOvr(Player p, int target, Random r, {int hi = 95}) {
+    int c(int v, int s) => s > 0 && v >= hi ? v : (v + s).clamp(15, 95);
+    for (var i = 0; i < 2000 && p.ovr != target; i++) {
+      final s = p.ovr < target ? 1 : -1;
+      if (p.isPitcher) {
+        switch (r.nextInt(7)) {
+          case 0 when hi == 95: if (s < 0 ? p.velocity > 125 : p.velocity < 160) Velo.setTo(p, p.velocity + s);
+          case 1 || 2: p.pitchPower = c(p.pitchPower, s);
+          case 3 || 4: p.control = c(p.control, s);
+          default: p.stamina = c(p.stamina, s);
+        }
+      } else {
+        switch (r.nextInt(7)) {
+          case 0: p.contactLeft = c(p.contactLeft, s); p.contactRight = c(p.contactRight, s);
+          case 1: p.power = c(p.power, s);
+          case 2: p.run = c(p.run, s);
+          case 3: p.arm = c(p.arm, s);
+          case 4: p.throwAccuracy = c(p.throwAccuracy, s);
+          case 5: p.catchSkill = c(p.catchSkill, s);
+          default: p.eye = c(p.eye, s);
+        }
+      }
+    }
+  }
+
+  /// 怪物（1年目からスタメン・先発に入れる、総合力75以上のアマチュア）：大学は2年に1人、高校は10年に1人
+  static const starRate = {'大学': 0.5, '高校': 0.1};
+  static const starMark = 'S'; // 番号の終わりに付ける印（進学しても範囲の上限を掛けない）
+  static bool isStar(Player p) => p.id.startsWith('AM') && p.id.endsWith(starMark);
+
+  static Prospect makeStar(Random r, int year, String id, String cat) {
+    final pr = _make(r, year, '$id$starMark', cat, tier: 2, ikusei: false);
+    final p = pr.player;
+    if (p.isPitcher) { p.clutchPitching = 64 + r.nextInt(14); Velo.setTo(p, 151 + r.nextInt(5) + r.nextInt(5)); } else { p.clutch = 64 + r.nextInt(14); }
+    fitOvr(p, 75 + min(r.nextInt(5), r.nextInt(5)), r, hi: p.isPitcher ? 89 : 84);
+    p.height = 182 + r.nextInt(11); // 大柄（パワーも付きやすい）
+    p.talent = max(p.talent, 78 + r.nextInt(18));
+    p.ambition = max(p.ambition, 65 + r.nextInt(25));
+    final f = GrowthEngine.fieldStatOf(p);
+    if (f != null) f.set(p, max(f.get(p), 66 + r.nextInt(10)));
+    return pr;
+  }
 
   static Prospect makeAmateur(Random r, int year, String id, String cat, {int tier = 0}) => _make(r, year, id, cat, tier: tier, ikusei: false);
 
-  static Prospect _make(Random r, int year, String id, String cat, {required int tier, required bool ikusei}) {
+  static Prospect _make(Random r, int year, String id, String cat, {required int tier, required bool ikusei, bool fit = false}) {
     final isPitcher = r.nextDouble() < 0.48;
     final pos = isPitcher ? '投手' : RosterEngine.posNames[r.nextInt(8)];
     final age = switch (cat) { '高校' => 18, '大学' => 22, '社会人' => 23 + r.nextInt(4), _ => 20 + r.nextInt(6) };
     // 今の力と伸びしろ（OVR換算）
-    var mean = switch (cat) { '高校' => 41.0, '大学' => 49.0, '社会人' => 53.0, _ => 47.0 };
+    var mean = switch (cat) { '高校' => 50.0, '大学' => 57.0, '社会人' => 62.0, _ => 55.0 }; // 入団時を高め・伸びを小さめに（入団時の差が残るように。2026-12-10）
     var room = switch (cat) { '高校' => 20.0, '大学' => 12.0, '社会人' => 6.0, _ => 8.0 };
     if (tier == 2) { mean += 8; room += 6; }
     if (tier == 1) { mean += 4; room += 3; }
@@ -140,6 +196,7 @@ class DraftEngine {
     p.faService = 0;
     p.uniformNumber = 0;
     p.draftType = cat == '高校' ? 'A' : 'B';
+    if (fit) fitOvr(p, squeeze(p.ovr, low: tier >= 0), r);
     // 才能・向上心（隠し。スカウトが見抜く）。高卒・大卒は高水準、独立は控えめに設定（実ドラフトの活躍比率に合わせる）
     final catTalentAdj = switch (cat) { '高校' => 12.0, '大学' => 10.0, '社会人' => 3.0, _ => -10.0 };
     final catAmbBase = switch (cat) { '高校' => 64.0, '大学' => 62.0, '社会人' => 56.0, _ => 45.0 };
@@ -226,14 +283,14 @@ class DraftEngine {
       final hr = max(0, (ab * (p.power - 25) * 0.0011 * scale + _g(r) * 1.2).round());
       final rbi = max(hr, (ab * (0.10 + p.power * 0.0015) + _g(r) * 2).round());
       final sb = max(0, (games * (p.run - 45) * 0.006 + _g(r)).round());
-      return '$games試合 打率${avg(a.clamp(0.150, 0.600))} ${hr}本 ${rbi}打点 ${sb}盗塁';
+      return '$games試合 打率${avg(a.clamp(0.150, 0.600))} $hr本 $rbi打点 $sb盗塁';
     }
     String pit(int games, double scale) {
       final ip = games * (3.5 + r.nextDouble() * 4) * (p.stamina / 60);
       final era = ((5.5 - (p.pitchPower + p.control - 80) * 0.035) / scale + _g(r) * 0.5).clamp(0.20, 7.0);
       final k = (ip * (0.6 + (p.velocity - 135) * 0.02 + _g(r) * 0.1)).round().clamp(0, 999);
       final w = (games * (0.25 + r.nextDouble() * 0.3) * scale).round();
-      return '$games登板 ${w}勝 防御率${era.toStringAsFixed(2)} ${ip.round()}回 ${k}奪三振';
+      return '$games登板 $w勝 防御率${era.toStringAsFixed(2)} ${ip.round()}回 $k奪三振';
     }
     String line(int games, double scale) => p.isPitcher ? pit(games, scale) : bat(games, scale);
     final velo = p.isPitcher ? '　最速${p.velocity + r.nextInt(3)}km' : '';
@@ -271,7 +328,9 @@ class DraftEngine {
     final cur = pr.player.ovr.toDouble();
     final pot = RosterEngine.potentialOvr(pr.player).toDouble();
     final sd = (100 - eye) / 10.0 + 3.0; // 眼力による揺らぎ＋球団ごとの好み（1位の入札が1人に集中しすぎないように）
-    return cur * 0.45 + pot * 0.55 + _g(r) * sd + RosterEngine.need(t, pr.player.mainPosition) * 6;
+    // 1年目から主力になれる選手（総合力72より上）は、どの球団もまず欲しがる
+    final ready = max(0.0, cur - 71) * 5;
+    return cur * 0.45 + pot * 0.55 + ready + _g(r) * sd + RosterEngine.need(t, pr.player.mainPosition) * 6;
   }
 
   // ───────── 契約金・年俸 ─────────
@@ -679,7 +738,7 @@ class DraftSession {
   static const myMainMax = 10;
   /// おまかせで、自球団の枠で本指名する人数の上限（会議の始めの支配下の空きと 10 の小さいほう。譲渡された指名権の分は含めない）
   late final int myMainCap;
-  /// ★のほかに指名する基準（全盛期までの年数 × 成長率）。高卒18歳の平均的な素材（才能・向上心60で成長率1.34 × 9年）が12くらい
+  /// ★のほかに指名する基準（全盛期までの年数 × 成長率）。高卒18歳の平均的な素材（才能・向上心60で成長率1.32 × 9年）が12くらい
   static double myPickMin = 15;
   final Map<String, double> _myValue = {};
 
