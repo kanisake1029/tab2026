@@ -12,6 +12,7 @@ import 'package:npb_pennant_app/engine/matchup_book.dart';
 import 'package:npb_pennant_app/engine/spec_constants.dart';
 import 'package:npb_pennant_app/engine/velo.dart';
 import 'package:npb_pennant_app/engine/swing_model.dart';
+import 'package:npb_pennant_app/engine/grip_spin.dart';
 import 'package:npb_pennant_app/models/equipment.dart';
 import 'package:npb_pennant_app/models/player.dart';
 import 'package:npb_pennant_app/models/team.dart';
@@ -83,6 +84,8 @@ void main() { test('probe', () async {
   MatchSimulator.stuffBlurK = d(const String.fromEnvironment('SBK'), MatchSimulator.stuffBlurK);
   MatchSimulator.levelGainP = d(const String.fromEnvironment('GAP'), MatchSimulator.levelGainP);
   SwingModel.heavyStuff = d(const String.fromEnvironment('HS'), SwingModel.heavyStuff);
+  GripSpin.sharpRide = d(const String.fromEnvironment('SRIDE'), GripSpin.sharpRide);
+  GripSpin.sharpRpm = d(const String.fromEnvironment('SRPM'), GripSpin.sharpRpm);
   SwingModel.lateSharpK = d(const String.fromEnvironment('LSK'), SwingModel.lateSharpK);
   MatchSimulator.seeTable = ls(const String.fromEnvironment('SEE'), MatchSimulator.seeTable);
   MatchSimulator.waitTable = ls(const String.fromEnvironment('WT'), MatchSimulator.waitTable);
