@@ -16,12 +16,21 @@ void main() {
     const vc = String.fromEnvironment('VC'); if (vc.isNotEmpty) GrowthEngine.veloCost = double.parse(vc);
     const dfm = String.fromEnvironment('DFM'); if (dfm.isNotEmpty) GrowthEngine.draftFieldMult = double.parse(dfm);
     SharedPreferences.setMockInitialValues({});
-    final a = AppState(AppDatabase(NativeDatabase.memory()));
+    // DB=ファイルのパス：1年ごとにセーブを書き、次に同じ DB で動かすと続きの年から回す（作業環境が途中で作り直されても続けられる）
+    const dbPath = String.fromEnvironment('DB');
+    final resume = dbPath.isNotEmpty && File(dbPath).existsSync();
+    final a = AppState(AppDatabase(dbPath.isEmpty ? NativeDatabase.memory() : NativeDatabase(File(dbPath))));
     while (!a.loaded) { await Future.delayed(const Duration(milliseconds: 10)); }
-    a.myTeamId = a.teams.first.id;
-    a.autoMode = true;
-    a.onTeamChosen();
-    for (var y = 0; y < const int.fromEnvironment('SEASONS', defaultValue: 12); y++) {
+    if (!resume || a.myTeamId.isEmpty) {
+      a.myTeamId = a.teams.first.id;
+      a.autoMode = true;
+      a.onTeamChosen();
+    } else {
+      a.autoMode = true;
+      print('続きから：${a.startYear}年');
+    }
+    const firstYear = int.fromEnvironment('FIRST', defaultValue: 2026);
+    for (var y = 0; a.startYear < firstYear + const int.fromEnvironment('SEASONS', defaultValue: 12) && y < 100; y++) {
       var guard = 0;
       final st = [for (final t in a.teams) for (final l in t.lineup) ...t.players.where((p) => p.id == l.playerId && !p.isPitcher)];
       final pit = [for (final t in a.teams) for (final p in t.players) if (p.isPitcher && t.roster1G.contains(p.id)) p];
@@ -78,6 +87,7 @@ void main() {
       print('   1試合（両軍） 得点${((s['runsPerTeamGame'] as num) * 2).toStringAsFixed(2)} 本塁打${((s['hrPerTeamGame'] as num) * 2).toStringAsFixed(2)} 打率${(s['avg'] as num).toStringAsFixed(3)}');
       var g2 = 0;
       while (!(a.currentDate.year == yr + 1 && a.currentDate.month == 1) && g2++ < 60) { a.playNextDay(); }
+      if (dbPath.isNotEmpty) await a.saveData();
     }
   }, timeout: const Timeout(Duration(hours: 4)));
 }
