@@ -87,7 +87,12 @@ void main() {
       print('   1試合（両軍） 得点${((s['runsPerTeamGame'] as num) * 2).toStringAsFixed(2)} 本塁打${((s['hrPerTeamGame'] as num) * 2).toStringAsFixed(2)} 打率${(s['avg'] as num).toStringAsFixed(3)}');
       var g2 = 0;
       while (!(a.currentDate.year == yr + 1 && a.currentDate.month == 1) && g2++ < 60) { a.playNextDay(); }
-      if (dbPath.isNotEmpty) await a.saveData();
+      if (dbPath.isNotEmpty) {
+        await a.saveData();
+        // KEEP=写し先：作業中のセーブ（速い場所に置く）を、1年ごとに残る場所へ写す
+        const keep = String.fromEnvironment('KEEP');
+        if (keep.isNotEmpty) { File(dbPath).copySync('$keep.tmp'); File('$keep.tmp').renameSync(keep); }
+      }
     }
   }, timeout: const Timeout(Duration(hours: 4)));
 }
