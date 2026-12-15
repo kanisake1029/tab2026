@@ -182,8 +182,8 @@ class SwingModel {
   static double lateBase = 0.14, lateSharpK = 0.0006;
   /// 飛びやすさ：キレ1あたり・体感球速1km/hあたりの反発の減り方（差し込まれて押し返せない）
   static double sharpCor = 0.0004, veloCor = 0.0005;
-  /// 直球のキレ（2026-12-15）：手元で伸びて芯でとらえにくい。キレ1あたり、高さのずれ（sigY）が fbSharpCon 増える（fbSharpRef が基準）
-  static double fbSharpCon = 0.0, fbSharpRef = 50;
+  /// 直球のキレ（2026-12-15）：手元で伸びて芯でとらえにくい（浮き上がり GripSpin.sharpRide を 0 にした代わり。直球の被打率 .326→.320）。キレ1あたり、高さのずれ（sigY）が fbSharpCon 増える（fbSharpRef が基準）
+  static double fbSharpCon = 0.01, fbSharpRef = 50;
   /// ゾーンの外（上下）の球：バットの出が窮屈で振りが弱い（端から0.7外れて outVBat だけ）
   static double outVBat = 0.10;
   /// 早い・遅いスイングの円弧で芯が先へずれる量の倍率と上限（m）
