@@ -182,6 +182,8 @@ class SwingModel {
   static double lateBase = 0.14, lateSharpK = 0.0006;
   /// 飛びやすさ：キレ1あたり・体感球速1km/hあたりの反発の減り方（差し込まれて押し返せない）
   static double sharpCor = 0.0004, veloCor = 0.0005;
+  /// 直球のキレ（2026-12-15）：手元で伸びて芯でとらえにくい。キレ1あたり、高さのずれ（sigY）が fbSharpCon 増える（fbSharpRef が基準）
+  static double fbSharpCon = 0.0, fbSharpRef = 50;
   /// ゾーンの外（上下）の球：バットの出が窮屈で振りが弱い（端から0.7外れて outVBat だけ）
   static double outVBat = 0.10;
   /// 早い・遅いスイングの円弧で芯が先へずれる量の倍率と上限（m）
@@ -346,7 +348,7 @@ class SwingModel {
     // 変化量：小〜中くらいの変化は当たるが芯を外す（山形。大きい変化は空振りで効き、当たれば芯ずれは小さめ）。キレも芯を外す
     final bs = p.brk / brkPeak;
     final brkMul = guessed && !pure ? (1 + brkConK * bs * m.exp(1 - bs)) * (1 + (p.sharp - 60) * sharpConK).clamp(0.85, 1.2) : 1.0;
-    final sigY = (Spec.bat ? Spec.sigEy(b.meet) : (0.016 + (100 - b.meet) * 0.00025) * noiseScale * contactScale) * powSpread * gap * (1 + edge * 0.9).clamp(0.65, 3.0) * stuffMul * brkMul * p.odd * (pure ? 1.0 : (1 + (p.heavy - 60) * heavyConK).clamp(0.9, 1.1)) * skill * m.pow(vMul, veloContact) * (p.fastLike && !pure ? fastSigK : 1.0);
+    final sigY = (Spec.bat ? Spec.sigEy(b.meet) : (0.016 + (100 - b.meet) * 0.00025) * noiseScale * contactScale) * powSpread * gap * (1 + edge * 0.9).clamp(0.65, 3.0) * stuffMul * brkMul * p.odd * (pure ? 1.0 : (1 + (p.heavy - 60) * heavyConK).clamp(0.9, 1.1)) * skill * m.pow(vMul, veloContact) * (p.fastLike && !pure ? fastSigK : 1.0) * (p.fastLike && pure ? (1 + (p.sharp - fbSharpRef) * fbSharpCon).clamp(0.8, 1.35) : 1.0);
     // 予測のぶれ：予測が実際より低ければ、バットは低く出る（＝ボールの中心より下を叩く：＋）
     final ey = aim + eyLate + eyTiming + aimErr.z + _g(rnd) * sigY - (pure ? (p.heavy - 60) * heavyEy : 0.0) - frontTop * front;
     // ── 長さ方向（＋＝先）── ゾーンの x の＋は三塁側＝右打者の内角（Zone.worldX は −x）
