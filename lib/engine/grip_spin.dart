@@ -114,11 +114,11 @@ class GripSpin {
   }
 
   /// 球種の完成度 → 球の物理（2026-12-10）
-  ///  キレ：直球は回転数（1あたり sharpRpm 倍）と浮き上がり（1あたり sharpRide cm）。変化球は回転数（系統の範囲の中で）と、曲がり始めの遅さ（打者が球種に気づくのが遅れる：SwingModel）。
+  ///  キレ：直球は回転数（1あたり sharpRpm 倍）。浮き上がり（sharpRide）は 2026-12-15 に 0 にした：キレの低い直球が沈んでゴロになり、キレが高いほど被本塁打が増えて防御率が悪くなっていた（キレ40→80 で防御率 4.00→5.78。0 にすると 6.20→4.73）。変化球は回転数（系統の範囲の中で）と、曲がり始めの遅さ（打者が球種に気づくのが遅れる：SwingModel）。
   ///   変化球の曲がりの大きさは変化量だけで決まる
   ///  重さ：球の変化には効かない（2026-12-11。球質の重さ＝打たれても飛ばない・ゴロになりやすい。SwingModel・BatPhysics.collide で効かせる）。
   ///   heavySink・heavyDrop は以前の「重さで沈む」の名残（0 で効かない）
-  static double sharpRide = 0.30, heavySink = 0.0, heavyDrop = 0.0, sharpRpm = 0.006;
+  static double sharpRide = 0.0, heavySink = 0.0, heavyDrop = 0.0, sharpRpm = 0.006;
 
   /// ストレートの変化（cm。H＋＝投げる腕の側、V＋＝上）
   static (double, double) fastballMove(int armAngle, int velocity, int sharp, int heavy) {
