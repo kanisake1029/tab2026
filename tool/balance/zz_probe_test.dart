@@ -135,6 +135,24 @@ void main() { test('probe', () async {
     }
     out.writeAsStringSync('投手$c 防${(er * 27 / o3).toStringAsFixed(2)} 被打率${(h / ab).toStringAsFixed(3)} 本/9 ${(hr * 27 / o3).toStringAsFixed(2)} 三/9 ${(so * 27 / o3).toStringAsFixed(1)} 四/9 ${(bb * 27 / o3).toStringAsFixed(1)}\n', mode: FileMode.append);
   }
+  // 投手の質：PQ=球速の能力:球威:制球:キレ:重さ（守る側の投手全員。打つ側はそのまま）
+  for (final c in const String.fromEnvironment('PQ').split(',').where((x) => x.contains(':'))) {
+    final v = c.split(':').map(int.parse).toList();
+    la.clear();
+    var bb = 0, so = 0, er = 0, h = 0, hr = 0, ab = 0, o3 = 0, sf = 0; final sim = MatchSimulator();
+    for (var g = 0; g < n; g++) {
+      final bat = copy(npb[g % 12]), fld = copy(npb[(g + 5) % 12]);
+      for (final p in [...bat.players, ...fld.players]) { p.seasonStats = PlayerStats(); }
+      for (final p in fld.players.where((p) => p.isPitcher)) { Velo.setTo(p, Velo.fromNorm(v[0])); p.pitchPower = v[1]; p.control = v[2]; p.stamina = 75; p.clutchPitching = 60; for (final x in p.pitches) { x.sharpness = v[3]; x.heaviness = v[4]; } }
+      final s = sim.startGame(Match(homeTeamId: fld.id, awayTeamId: bat.id, date: DateTime(2026, 6, 1 + g % 28), matchType: 'オープン戦'), fld, bat);
+      while (!sim.isFinished(s)) { sim.autoManage(s); sim.stepPlateAppearance(s); }
+      sim.finishGame(s);
+      for (final p in fld.players) { final z = p.seasonStats; bb += z.pitcherWalks; so += z.pitcherStrikeouts; er += z.earnedRuns; h += z.hitsAllowed; hr += z.hrAllowed; o3 += z.inningsPitched.toInt(); }
+      for (final p in bat.players) { ab += p.seasonStats.atBats; sf += p.seasonStats.sacFlies; }
+      await Future.delayed(Duration.zero);
+    }
+    out.writeAsStringSync('投 速${v[0]} 威${v[1]} 制${v[2]} キ${v[3]} 重${v[4]} 防${(er * 27 / o3).toStringAsFixed(2)} 被打率${(h / ab).toStringAsFixed(3)} 本/9 ${(hr * 27 / o3).toStringAsFixed(2)} 三/9 ${(so * 27 / o3).toStringAsFixed(2)} 四/9 ${(bb * 27 / o3).toStringAsFixed(2)} BABIP${((h - hr) / (ab - so - hr + sf)).toStringAsFixed(3)} 角度 <0°${(la.where((v) => v < 0).length * 100 / la.length).round()} 0-10°${(la.where((v) => v >= 0 && v < 10).length * 100 / la.length).round()} 10-25°${(la.where((v) => v >= 10 && v < 25).length * 100 / la.length).round()} 25-40°${(la.where((v) => v >= 25 && v < 40).length * 100 / la.length).round()} 40°+${(la.where((v) => v >= 40).length * 100 / la.length).round()}\n', mode: FileMode.append);
+  }
   for (final c in const String.fromEnvironment('PC', defaultValue: '').split(',').where((x) => x.isNotEmpty).map(int.parse)) {
     var bb = 0, outs = 0, so = 0; double ip = 0; final sim = MatchSimulator(); MatchSimulator.startStats(); MatchSimulator.debugStats.clear();
     for (var g = 0; g < n ~/ 2; g++) {
