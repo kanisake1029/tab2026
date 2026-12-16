@@ -41,6 +41,8 @@ class MatchSimulator {
   /// 打球の初速の基準（バット速度 m/s・パワー60のとき）。リーグ全体の本塁打・打率を合わせるための調整値（固有12の初期データで 本塁打≒1.0/チーム試合・打率≒.250 になる値。2026-10 調整）
   static double batSpeedBase = 40.2; // 打球の物理を実測に合わせたあとの仮の値（第2・3段階で打撃と守備をまとめて調整し直す）
   static double heavyRef = 55;    // 球種の重さの基準
+  /// 物理だけ（SwingModel.pure）のときの重さの反発：重さ1あたり、打球の反発が heavyCorPure 減る（60 が基準）
+  static double heavyCorPure = 0.0;
   static double heavyEffect = 0.5; // 重さ1あたり球威に換算
   /// 球威1ポイントあたりの打球速度の減り方（1軍の平均的な球威 68 を基準にする）
   static double pitchPowerEffect = 0.0012;
@@ -1701,7 +1703,7 @@ class MatchSimulator {
             rnd: _rand,
             misread0: misPre,
             aimErr: aimErr,
-            corScale: Spec.pit && !SwingModel.pure ? Spec.heavyCor(pHeavy) : 1.0, // 仕様書 6.2：重さ
+            corScale: Spec.pit && !SwingModel.pure ? Spec.heavyCor(pHeavy) : (1 - (pHeavy - 60) * heavyCorPure).clamp(0.9, 1.1), // 仕様書 6.2：重さ
             launchBias: launchBias,
             betaBias: batT == BatTactic.pullRight ? 12.0 : (batT == BatTactic.oppositeField ? (effHand == 'L' ? -10.0 : 10.0) : (batT == BatTactic.pullHit ? (effHand == 'L' ? 6.0 : -6.0) : 0.0)),
             speedMul: batT == BatTactic.powerSwing ? 1.03 : (batT == BatTactic.contactSwing ? 0.96 : 1.0) * stuffSlow(pitcher.pitchPower + pForm + pClutchBonus),

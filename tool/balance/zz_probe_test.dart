@@ -88,6 +88,9 @@ void main() { test('probe', () async {
   GripSpin.sharpRpm = d(const String.fromEnvironment('SRPM'), GripSpin.sharpRpm);
   SwingModel.fbSharpCon = d(const String.fromEnvironment('FSC'), SwingModel.fbSharpCon);
   SwingModel.fbSharpRef = d(const String.fromEnvironment('FSR'), SwingModel.fbSharpRef);
+  MatchSimulator.heavyCorPure = d(const String.fromEnvironment('HCP'), MatchSimulator.heavyCorPure);
+  SwingModel.heavyEy = d(const String.fromEnvironment('HEY'), SwingModel.heavyEy);
+  SwingModel.heavyBack = d(const String.fromEnvironment('HBK'), SwingModel.heavyBack);
   SwingModel.lateSharpK = d(const String.fromEnvironment('LSK'), SwingModel.lateSharpK);
   MatchSimulator.seeTable = ls(const String.fromEnvironment('SEE'), MatchSimulator.seeTable);
   MatchSimulator.waitTable = ls(const String.fromEnvironment('WT'), MatchSimulator.waitTable);
