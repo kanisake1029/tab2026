@@ -13,6 +13,7 @@ import 'package:npb_pennant_app/engine/spec_constants.dart';
 import 'package:npb_pennant_app/engine/velo.dart';
 import 'package:npb_pennant_app/engine/swing_model.dart';
 import 'package:npb_pennant_app/engine/grip_spin.dart';
+import 'package:npb_pennant_app/engine/fielder_ai.dart';
 import 'package:npb_pennant_app/models/equipment.dart';
 import 'package:npb_pennant_app/models/player.dart';
 import 'package:npb_pennant_app/models/team.dart';
@@ -91,6 +92,8 @@ void main() { test('probe', () async {
   MatchSimulator.heavyCorPure = d(const String.fromEnvironment('HCP'), MatchSimulator.heavyCorPure);
   SwingModel.heavyEy = d(const String.fromEnvironment('HEY'), SwingModel.heavyEy);
   SwingModel.heavyBack = d(const String.fromEnvironment('HBK'), SwingModel.heavyBack);
+  FielderAI.softHi = d(const String.fromEnvironment('SFH'), FielderAI.softHi);
+  FielderAI.softLo = d(const String.fromEnvironment('SFL'), FielderAI.softLo);
   SwingModel.lateSharpK = d(const String.fromEnvironment('LSK'), SwingModel.lateSharpK);
   MatchSimulator.seeTable = ls(const String.fromEnvironment('SEE'), MatchSimulator.seeTable);
   MatchSimulator.waitTable = ls(const String.fromEnvironment('WT'), MatchSimulator.waitTable);
@@ -142,6 +145,23 @@ void main() { test('probe', () async {
       await Future.delayed(Duration.zero);
     }
     out.writeAsStringSync('投手$c 防${(er * 27 / o3).toStringAsFixed(2)} 被打率${(h / ab).toStringAsFixed(3)} 本/9 ${(hr * 27 / o3).toStringAsFixed(2)} 三/9 ${(so * 27 / o3).toStringAsFixed(1)} 四/9 ${(bb * 27 / o3).toStringAsFixed(1)}\n', mode: FileMode.append);
+  }
+  // 守備：FD=守備適性:走力（守る側の野手全員。守備位置の適性をすべてこの値に。捕球・送球・肩はそのまま）
+  for (final c in const String.fromEnvironment('FD').split(',').where((x) => x.contains(':'))) {
+    final v = c.split(':').map(int.parse).toList();
+    var ab = 0, h = 0, hr = 0, so = 0, sf = 0, er = 0, r = 0, e = 0, o3 = 0, d2 = 0, d3 = 0; final sim = MatchSimulator();
+    for (var g = 0; g < n; g++) {
+      final bat = copy(npb[g % 12]), fld = copy(npb[(g + 5) % 12]);
+      for (final p in [...bat.players, ...fld.players]) { p.seasonStats = PlayerStats(); }
+      for (final p in fld.players.where((p) => !p.isPitcher)) { p.fieldC = v[0]; p.field1B = v[0]; p.field2B = v[0]; p.field3B = v[0]; p.fieldSS = v[0]; p.fieldLF = v[0]; p.fieldCF = v[0]; p.fieldRF = v[0]; p.run = v[1]; }
+      final s = sim.startGame(Match(homeTeamId: fld.id, awayTeamId: bat.id, date: DateTime(2026, 6, 1 + g % 28), matchType: 'オープン戦'), fld, bat);
+      while (!sim.isFinished(s)) { sim.autoManage(s); sim.stepPlateAppearance(s); }
+      sim.finishGame(s);
+      for (final p in fld.players) { final z = p.seasonStats; er += z.earnedRuns; o3 += z.inningsPitched.toInt(); e += z.errors; }
+      for (final p in bat.players) { final z = p.seasonStats; ab += z.atBats; h += z.hits; hr += z.homeRuns; so += z.strikeouts; sf += z.sacFlies; r += z.runs; d2 += z.doubles; d3 += z.triples; }
+      await Future.delayed(Duration.zero);
+    }
+    out.writeAsStringSync('守 適${v[0]} 走${v[1]} 被打率${(h / ab).toStringAsFixed(3)} BABIP${((h - hr) / (ab - so - hr + sf)).toStringAsFixed(3)} 二塁打/試${(d2 / n).toStringAsFixed(2)} 三塁打/試${(d3 / n).toStringAsFixed(2)} 失策/試${(e / n).toStringAsFixed(2)} 失点/9 ${(r * 27 / o3).toStringAsFixed(2)} 自責/9 ${(er * 27 / o3).toStringAsFixed(2)}\n', mode: FileMode.append);
   }
   // 投手の質：PQ=球速の能力:球威:制球:キレ:重さ（守る側の投手全員。打つ側はそのまま）
   for (final c in const String.fromEnvironment('PQ').split(',').where((x) => x.contains(':'))) {

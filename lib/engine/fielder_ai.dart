@@ -106,7 +106,9 @@ class FielderAI {
   }
 
   // 低い側は緩く、高い側はやや強めに効かせる
-  int _softenDefense(int r) => r >= 60 ? (60 + (r - 60) * 0.58).round() : (60 - (60 - r) * 0.55).round();
+  /// 守備力の緩和（60 から上は softHi、下は softLo 倍に縮める）。1 で縮めない
+  static double softHi = 0.58, softLo = 0.55;
+  int _softenDefense(int r) => r >= 60 ? (60 + (r - 60) * softHi).round() : (60 - (60 - r) * softLo).round();
 
   /// powerGuard=長打警戒：外野を深く、一塁・三塁を線寄りに守らせる
   List<FielderState> initializeFielders(Map<String, Player> defenseTeam, {bool powerGuard = false, bool infieldIn = false, bool dpShift = false, bool infieldBack = false, double shift = 0.0, bool holdRunner = false}) {
