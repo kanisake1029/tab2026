@@ -42,7 +42,7 @@ class MatchSimulator {
   static double batSpeedBase = 40.2; // 打球の物理を実測に合わせたあとの仮の値（第2・3段階で打撃と守備をまとめて調整し直す）
   static double heavyRef = 55;    // 球種の重さの基準
   /// 物理だけ（SwingModel.pure）のときの重さの反発：重さ1あたり、打球の反発が heavyCorPure 減る（60 が基準）
-  static double heavyCorPure = 0.0;
+  static double heavyCorPure = 0.0006; // 2026-12-16：重さ 60→80 で防御率がほとんど変わらなかった（5.13→4.94）。0.0006 で 40/60/80 が 6.11/5.18/4.38
   static double heavyEffect = 0.5; // 重さ1あたり球威に換算
   /// 球威1ポイントあたりの打球速度の減り方（1軍の平均的な球威 68 を基準にする）
   static double pitchPowerEffect = 0.0012;
