@@ -2,6 +2,27 @@ part of 'app_state.dart';
 
 /// 以前のセーブのデータの修復・作り直し（読み込み時に1度だけ行うもの）
 extension RepairOps on AppState {
+  /// v1.0.4.test：以前の版（成長が速い）で作ったスロット1の選手に、成長をゆるめた分の差を全盛期までの年数ぶん上乗せし、45 より低い能力を 45 にする（1度だけ。直前に控えを残す）
+  bool _growthGapBoostV1(Map<String, String> kv, Map<String, String> dirtyKv) {
+    if (kv['growthGapV1'] == '1') return false;
+    dirtyKv['growthGapV1'] = '1';
+    if (slot != 1) return false;
+    var n = 0, sum = 0;
+    for (final p in [...teams.expand((t) => t.players), ...freeAgents.map((f) => f.player), ...prospects.map((x) => x.player)]) {
+      final c = GrowthGap.apply(p);
+      if (c > 0) {
+        n++;
+        sum += c;
+      }
+    }
+    if (n == 0) return false;
+    _preCache = null;
+    _requestBackup('成長の差の上乗せの前');
+    _addNews(['成長の仕組みの変更に合わせて、$n人の能力を上乗せしました（全盛期までの成長の差・45未満は45に）']);
+    debugPrint('GROWTH GAP: $n players, +$sum');
+    return true;
+  }
+
   /// 推定の通算成績を作り直す（一度だけ）：新しい推定 ＋ ゲームの中で終わったシーズンの成績
   Future<void> _fixCareerEstimates() async {
     if (_careerV2) return;

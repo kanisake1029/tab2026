@@ -1,5 +1,6 @@
 import 'dart:convert';
 import '../engine/velo.dart';
+import '../engine/growth_gap.dart';
 import 'dart:io' show gzip;
 import 'package:drift/drift.dart' show Value, BooleanExpressionOperators;
 import 'package:flutter/material.dart';

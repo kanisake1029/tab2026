@@ -222,6 +222,7 @@ extension SaveOps on AppState {
     var needSaveWorld = false;
     final dirtyKv = <String, String>{};
     if (_repairProYearsOnJoin(kv, dirtyKv)) needSave = true;
+    if (_growthGapBoostV1(kv, dirtyKv)) needSave = true;
     if (await _repairRoyAndSeriesHistory(kv, dirtyKv)) needSave = true;
     if (_boostCurrentPartnerPlayers(kv, dirtyKv)) needSave = true;
     if (await _repairCareerAndChronicleV1(kv, dirtyKv)) needSave = true;
@@ -700,6 +701,7 @@ extension SaveOps on AppState {
         'rewindOpeningV2': '1',
         'chronNumberFixV2': '1',
         'univDraftV1': '1',
+        'growthGapV1': '1',
       },
       'chronFirst': '$chronFirstYear',
       'openingNumbers': openingNumberDay,
