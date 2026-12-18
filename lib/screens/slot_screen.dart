@@ -230,9 +230,10 @@ class _SlotScreenState extends State<SlotScreen> {
               children: [
                 Text('プロ野球ペナントシミュレーション', style: TextStyle(color: _greenText, fontSize: 13)),
                 SizedBox(width: 8),
-                Text('v1.0.4.test', style: TextStyle(color: _gold, fontSize: 13, fontWeight: FontWeight.bold)),
+                Text('v1.0.5', style: TextStyle(color: _gold, fontSize: 13, fontWeight: FontWeight.bold)),
               ],
             ),
+            const Text('成長・投打バランス調整版', style: TextStyle(color: _gold, fontSize: 11)),
             const SizedBox(height: 24),
             const Text('プレイデータを選ぶ', style: TextStyle(color: _greenText, fontSize: 12, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
