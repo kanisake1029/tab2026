@@ -51,9 +51,7 @@ extension RulesOps on AppState {
         if (t.rotation[i] == p.id) t.rotation[i] = '';
       }
       t.rotation = t.rotation;
-      for (var i = 0; i < t.winningPattern.length; i++) {
-        if (t.winningPattern[i] == p.id) t.winningPattern[i] = '';
-      }
+      t.clearRole(p.id);
       final up = (t.players.where((c) => c.isPitcher == p.isPitcher && !c.foreignSlot && !c.ikusei && !t.roster1G.contains(c.id) && !c.isInjuredOut).toList()..sort((a, b) => b.ovr.compareTo(a.ovr))).firstOrNull;
       if (up != null) t.roster1G.add(up.id);
       // スタメンにいたら、控えの野手で埋める

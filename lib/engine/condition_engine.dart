@@ -185,7 +185,7 @@ class ConditionEngine {
         t.roster1G.remove(id);
         t.manualBenchOut.remove(id);
         for (var i = 0; i < t.rotation.length; i++) { if (t.rotation[i] == id) t.rotation[i] = ''; }
-        for (var i = 0; i < t.winningPattern.length; i++) { if (t.winningPattern[i] == id) t.winningPattern[i] = ''; }
+        t.clearRole(id);
         news.add('${t.name}：${p.registeredName}を登録抹消（全治${p.injuryDays}日）。代わりの昇格・オーダーの組み替えは監督の判断で');
       }
       t.refreshActive26();
@@ -196,7 +196,7 @@ class ConditionEngine {
       t.roster1G.remove(id);
       t.manualBenchOut.remove(id);
       for (var i = 0; i < t.rotation.length; i++) { if (t.rotation[i] == id) t.rotation[i] = ''; }
-      for (var i = 0; i < t.winningPattern.length; i++) { if (t.winningPattern[i] == id) t.winningPattern[i] = ''; }
+      t.clearRole(id);
       // 2軍から同じ種類（投手/野手）の最もOVRが高い健康な選手を昇格
       final foreign1G = t.roster1G.where((x) => pmap[x]!.foreignSlot).length;
       final cands = t.players.where((c) => c.isPitcher == p.isPitcher && !c.ikusei && !t.roster1G.contains(c.id) && c.injuryDays == 0 && (!c.foreignSlot || LeagueRules.under1G(foreign1G))).toList()

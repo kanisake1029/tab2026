@@ -163,9 +163,7 @@ class RosterEngine {
     for (var i = 0; i < t.rotation.length; i++) {
       if (t.rotation[i] == p.id) t.rotation[i] = '';
     }
-    for (var i = 0; i < t.winningPattern.length; i++) {
-      if (t.winningPattern[i] == p.id) t.winningPattern[i] = '';
-    }
+    t.clearRole(p.id);
     // 2・3軍の手動の打順に穴が空いたら、同じ守備位置に近い2軍以下の野手で埋める
     void clearLevel(List<LineupEntry> lu, List<String> rot) {
       for (final l in lu.where((l) => l.playerId == p.id)) {
@@ -257,10 +255,42 @@ class RosterEngine {
     var foreign = 0;
     bool foreignOk(Player p) => !p.foreignSlot || LeagueRules.underBench(foreign);
 
-    // スタメン：守備の難しい位置から、その位置の選手を優先
-    final used = <String>{};
+    // 固定した起用（cpuLocks）：出られる選手だけ、その起用のまま残す
+    final healthyIds = {for (final p in healthy) p.id};
+    t.cpuLocks.removeWhere((id, _) => !t.players.any((p) => p.id == id));
+    final lockLineup = <int, LineupEntry>{}; // 打順の枠 → 選手・守備位置
+    final lockRot = <int, String>{};
+    final lockRole = <String, String>{};
+    final lock1G = <String>{};
+    for (final e in t.cpuLocks.entries) {
+      if (!healthyIds.contains(e.key)) continue;
+      final v = e.value.split(':');
+      final p = healthy.firstWhere((x) => x.id == e.key);
+      if (v[0] == 'L' && v.length >= 3 && p.canBat) {
+        final slot = int.tryParse(v[1]) ?? -1;
+        if (slot < 0 || slot > 8 || lockLineup.containsKey(slot) || lockLineup.values.any((l) => l.position == v[2])) continue;
+        lockLineup[slot] = LineupEntry(playerId: p.id, position: v[2]);
+      } else if (v[0] == 'R' && v.length >= 2 && p.canPitch) {
+        final i = int.tryParse(v[1]) ?? -1;
+        if (i < 0 || i >= t.rotationCount || lockRot.containsKey(i)) continue;
+        lockRot[i] = p.id;
+      } else if (v[0] == 'P' && p.canPitch) {
+        final role = v.length > 1 && Team.pitcherRoleNames.contains(v[1]) ? v[1] : t.pitcherRoles[p.id];
+        if (role == null) continue;
+        lockRole[p.id] = role;
+      } else if (v[0] != '1') {
+        continue;
+      }
+      lock1G.add(p.id);
+      if (p.foreignSlot) foreign++;
+    }
+
+    // スタメン：守備の難しい位置から、その位置の選手を優先（固定した選手の位置は除く）
+    final used = <String>{...lock1G};
     final byPos = <String, Player>{};
+    final lockedPos = {for (final l in lockLineup.values) l.position};
     for (final pos in ['捕', '遊', '二', '中', '三', '右', '左', '一']) {
+      if (lockedPos.contains(pos)) continue;
       final name = _posKeyToName[pos]!;
       Player? best;
       double bestS = -999;
@@ -277,7 +307,7 @@ class RosterEngine {
       used.add(best.id);
       if (best.foreignSlot) foreign++;
     }
-    {
+    if (!lockedPos.contains('DH')) {
       final dh = fielders.where((p) => !used.contains(p.id) && foreignOk(p)).toList()..sort((a, b) => _hitScore(b).compareTo(_hitScore(a)));
       if (dh.isNotEmpty) {
         byPos['DH'] = dh.first;
@@ -285,27 +315,52 @@ class RosterEngine {
         if (dh.first.foreignSlot) foreign++;
       }
     }
-    // 打順：1番は出塁と走力、4番は長打、ほかは打力順
+    // 打順：1番は出塁と走力、4番は長打、ほかは打力順。固定した選手はその打順に
     final order = byPos.entries.toList()..sort((a, b) => _hitScore(b.value).compareTo(_hitScore(a.value)));
-    final lead = (List.of(order.take(6))..sort((a, b) => (b.value.contact + b.value.eye + b.value.run).compareTo(a.value.contact + a.value.eye + a.value.run))).first;
-    final clean = (List.of(order.take(5).where((e) => e != lead))..sort((a, b) => b.value.power.compareTo(a.value.power))).first;
-    final rest = order.where((e) => e != lead && e != clean).toList();
-    final batting = [lead, ...rest.take(2), clean, ...rest.skip(2)];
-    t.lineup = [for (final e in batting) LineupEntry(playerId: e.value.id, position: e.key)];
+    final batting = <MapEntry<String, Player>>[];
+    if (order.isNotEmpty) {
+      final lead = (List.of(order.take(6))..sort((a, b) => (b.value.contact + b.value.eye + b.value.run).compareTo(a.value.contact + a.value.eye + a.value.run))).first;
+      final cleanC = List.of(order.take(5).where((e) => e != lead))..sort((a, b) => b.value.power.compareTo(a.value.power));
+      final clean = cleanC.firstOrNull;
+      final rest = order.where((e) => e != lead && e != clean).toList();
+      batting.addAll([lead, ...rest.take(2), if (clean != null) clean, ...rest.skip(2)]);
+    }
+    final autoEntries = [for (final e in batting) LineupEntry(playerId: e.value.id, position: e.key)];
+    final newLineup = <LineupEntry>[];
+    final lineupSize = autoEntries.length + lockLineup.length;
+    for (var slot = 0; newLineup.length < lineupSize; slot++) {
+      final l = lockLineup[slot];
+      if (l != null) {
+        newLineup.add(l);
+      } else if (autoEntries.isNotEmpty) {
+        newLineup.add(autoEntries.removeAt(0));
+      } else {
+        // 固定した打順の間が空いた：後ろの固定を詰める
+        final rest = lockLineup.entries.where((e) => e.key > slot).toList()..sort((a, b) => a.key.compareTo(b.key));
+        newLineup.addAll(rest.map((e) => e.value));
+        break;
+      }
+    }
+    t.lineup = newLineup;
 
-    // 投手：先発はスタミナ重視、方程式は残りの上位
-    final starters = (List.of(pitchers.where(foreignOk))..sort((a, b) => (sc[b.id]! + b.stamina * 0.5).compareTo(sc[a.id]! + a.stamina * 0.5))).take(t.rotationCount).toList();
+    // 投手：先発はスタミナ重視、勝ちパターンは残りの上位（固定した先発・役割はそのまま）
+    final lockedPitch = {...lockRot.values, ...lockRole.keys};
+    final starters = (List.of(pitchers.where((p) => foreignOk(p) && !lockedPitch.contains(p.id) && !used.contains(p.id)))
+          ..sort((a, b) => (sc[b.id]! + b.stamina * 0.5).compareTo(sc[a.id]! + a.stamina * 0.5)))
+        .take(max(0, t.rotationCount - lockRot.length))
+        .toList();
     for (final p in starters) {
       if (p.foreignSlot) foreign++;
     }
-    final sid = starters.map((p) => p.id).toSet();
-    final pen = pitchers.where((p) => !sid.contains(p.id) && foreignOk(p)).toList();
+    final sid = {...starters.map((p) => p.id), ...lockRot.values};
+    final pen = pitchers.where((p) => !sid.contains(p.id) && !lockedPitch.contains(p.id) && !used.contains(p.id) && foreignOk(p)).toList();
     // 今いる先発は同じ枠のまま（登板間隔を崩さない）。空いた枠に新しい先発を入れる
     final newRot = List<String>.filled(Team.maxRotation, '');
+    lockRot.forEach((i, id) => newRot[i] = id);
     final left = List.of(starters.map((p) => p.id));
     for (var i = 0; i < t.rotationCount; i++) {
       final cur = t.rotation[i];
-      if (cur.isNotEmpty && left.contains(cur)) {
+      if (newRot[i].isEmpty && cur.isNotEmpty && left.contains(cur)) {
         newRot[i] = cur;
         left.remove(cur);
       }
@@ -314,14 +369,44 @@ class RosterEngine {
       if (newRot[i].isEmpty) newRot[i] = left.removeAt(0);
     }
     t.rotation = newRot;
-    final wp = pen.take(3).toList();
-    t.winningPattern = [wp.length > 2 ? wp[2].id : '', wp.length > 1 ? wp[1].id : '', wp.isNotEmpty ? wp[0].id : ''];
-    for (final p in wp) {
+    // 中継ぎの役割：固定した分はそのまま。抑え1・セットアッパー2（固定で足りていれば足さない）・ロング・左のワンポイント・敗戦処理
+    t.pitcherRoles = {for (final id in [...t.pitcherRoles.keys.where(lockRole.containsKey), ...lockRole.keys]) id: lockRole[id]!};
+    final wp = <Player>[];
+    final penLeft = List.of(pen);
+    Player? takeBest(bool Function(Player) ok, {double Function(Player)? by}) {
+      final c = penLeft.where(ok).toList();
+      if (c.isEmpty) return null;
+      if (by != null) c.sort((a, b) => by(b).compareTo(by(a)));
+      penLeft.remove(c.first);
+      return c.first;
+    }
+    if (t.roleIds(Team.roleCloser).isEmpty) {
+      final p = takeBest((_) => true);
+      if (p != null) { t.setRole(p.id, Team.roleCloser); wp.add(p); }
+    }
+    for (var k = t.roleIds(Team.roleSetup).length; k < 2; k++) {
+      final p = takeBest((_) => true);
+      if (p != null) { t.setRole(p.id, Team.roleSetup); wp.add(p); }
+    }
+    final extra = <Player>[];
+    if (t.roleIds(Team.roleLong).isEmpty) {
+      final p = takeBest((p) => p.stamina >= 50, by: (p) => p.stamina + sc[p.id]! * 0.3);
+      if (p != null) { t.setRole(p.id, Team.roleLong); extra.add(p); }
+    }
+    if (t.roleIds(Team.roleLeft).isEmpty) {
+      final p = takeBest((p) => p.throws == 'L' && p.ovr >= 52 && penLeft.indexOf(p) < 6);
+      if (p != null) { t.setRole(p.id, Team.roleLeft); extra.add(p); }
+    }
+    if (t.roleIds(Team.roleMopUp).isEmpty && penLeft.length >= 3) {
+      final p = takeBest((p) => penLeft.indexOf(p) < 7, by: (p) => -sc[p.id]!);
+      if (p != null) { t.setRole(p.id, Team.roleMopUp); extra.add(p); }
+    }
+    for (final p in [...wp, ...extra]) {
       if (p.foreignSlot) foreign++;
     }
     // 1軍31人：投手16（先発＋方程式＋中継ぎ）＋野手15
-    final first = <String>{...sid, ...wp.map((p) => p.id), ...t.lineup.map((l) => l.playerId)};
-    for (final p in pen.skip(3)) {
+    final first = <String>{...lock1G, ...sid, ...t.pitcherRoles.keys, ...t.lineup.map((l) => l.playerId)};
+    for (final p in penLeft) {
       if (first.where((id) => healthy.firstWhere((x) => x.id == id).isPitcher).length >= 16) break;
       if (!foreignOk(p)) continue;
       first.add(p.id);

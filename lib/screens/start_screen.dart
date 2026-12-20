@@ -392,7 +392,7 @@ class _StartScreenState extends State<StartScreen> {
         const Divider(height: 1),
         line('4番', nameOf(cleanup)),
         const Divider(height: 1),
-        line('守護神', nameOf(t.winningPattern.length > 2 ? t.winningPattern[2] : null)),
+        line('守護神', nameOf(t.roleIds(Team.roleCloser).firstOrNull)),
         const SizedBox(height: 14),
         Row(children: [
           Expanded(child: OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))), onPressed: () => setState(() => _step = 0), child: const Text('戻る'))),

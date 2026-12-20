@@ -53,7 +53,7 @@ class _GameRosterTabState extends State<GameRosterTab> {
       return;
     }
     if (_protected.contains(id)) {
-      msg.showSnackBar(const SnackBar(content: Text('スタメン・勝利の方程式・今日の先発はベンチ外にできません')));
+      msg.showSnackBar(const SnackBar(content: Text('スタメン・勝ちパターン（抑え・セットアッパー）・今日の先発はベンチ外にできません')));
       return;
     }
     if (team.manualBenchOut.contains(id)) return;
@@ -219,7 +219,7 @@ class _GameRosterTabState extends State<GameRosterTab> {
                 tags: [
                   if (p.id == today) _tag('先発', Colors.redAccent),
                   if (lineupIds.contains(p.id)) _tag('スタメン', Colors.blue),
-                  if (pattern.contains(p.id)) _tag('方程式', Colors.pinkAccent),
+                  if (pattern.contains(p.id)) _tag(team.pitcherRoles[p.id] == Team.roleCloser ? '抑え' : 'SU', Colors.pinkAccent),
                   if (resting.contains(p.id) && !protected.contains(p.id)) _tag('ロング', Colors.teal),
                 ],
                 action: (!protected.contains(p.id) && !team.activeRotation.contains(p.id) && canOut) ? ('外す', () => _toManualOut(p.id), Colors.pinkAccent) : null),

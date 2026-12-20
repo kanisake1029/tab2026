@@ -9,9 +9,9 @@ import '../../engine/growth_curve.dart';
 import '../../widgets/condition_face.dart';
 import '../../widgets/player_row.dart';
 
-/// 投手（先発ローテ・勝利の方程式・中継ぎ）
+/// 投手（先発ローテ・中継ぎの役割）
 ///  入れ替えはドラッグだけ（スマホは長押しで掴む）。タップは「選んだ選手の能力」に表示するだけ
-///  広い画面：左に先発・方程式、右に中継ぎ。狭い画面：縦に1列
+///  広い画面：左に先発・役割、右に役割なしの中継ぎ。狭い画面：縦に1列
 class PitcherTab extends StatefulWidget {
   final Team team;
   final AppState appState;
@@ -45,8 +45,7 @@ class _PitcherTabState extends State<PitcherTab> {
   String? _picked; // 「選んだ選手の能力」に表示中の投手
   bool _narrow = false;
 
-  // 役割: 'rotation'（先発枠）/ 'pattern'（勝利の方程式3枠: 7回・8回・9回）
-  List<String> _slots(String role) => role == 'rotation' ? team.rotation : team.winningPattern;
+  List<String> _slots(String role) => team.rotation;
 
   Player? _p(String id) => id.isEmpty ? null : (widget.playerMap[id] ?? team.players.where((x) => x.id == id).firstOrNull);
 
@@ -55,21 +54,29 @@ class _PitcherTabState extends State<PitcherTab> {
     widget.onRosterChanged();
   }
 
-  /// 選手をスロットに配置する。すでに別スロットにいる場合は入れ替える（空きなら元の枠を空ける）
+  /// 先発枠 targetIndex に選手を入れる。入っていた投手は、ドラッグした選手の元の起用（先発枠・役割・中継ぎ）へ回る
   void _setPitcherRole(String playerId, String targetRole, int targetIndex) {
     setState(() {
-      String oldRole = '';
-      int oldIndex = -1;
-      for (final r in ['rotation', 'pattern']) {
-        final i = _slots(r).indexOf(playerId);
-        if (i >= 0) { oldRole = r; oldIndex = i; }
-      }
-      final target = _slots(targetRole);
-      final occupant = target[targetIndex];
-      if (oldRole.isNotEmpty) {
-        _slots(oldRole)[oldIndex] = occupant; // 入れ替え（occupant が空なら元の枠は空になる）
-      }
-      target[targetIndex] = playerId;
+      final oldIndex = team.rotation.indexOf(playerId);
+      final oldRole = team.pitcherRoles[playerId];
+      final oldRolePos = oldRole == null ? -1 : team.roleIds(oldRole).indexOf(playerId);
+      final occupant = team.rotation[targetIndex];
+      team.clearRole(playerId);
+      if (oldIndex >= 0) team.rotation[oldIndex] = occupant; // 入れ替え（occupant が空なら元の枠は空になる）
+      team.rotation[targetIndex] = playerId;
+      if (occupant.isNotEmpty && oldIndex < 0 && oldRole != null) team.setRole(occupant, oldRole, index: oldRolePos);
+      team.manualBenchOut.remove(playerId);
+      team.refreshActive26();
+    });
+    _save();
+  }
+
+  /// 中継ぎの役割 role の index 番目（null は最後）に入れる。先発枠にいたら枠を空ける
+  void _assignRole(String playerId, String? role, {int? index}) {
+    setState(() {
+      final ri = team.rotation.indexOf(playerId);
+      if (ri >= 0) team.rotation[ri] = '';
+      team.setRole(playerId, role, index: index);
       team.manualBenchOut.remove(playerId);
       team.refreshActive26();
     });
@@ -117,7 +124,7 @@ class _PitcherTabState extends State<PitcherTab> {
     return LayoutBuilder(builder: (context, c) {
       _narrow = c.maxWidth < 700;
       final firstTeamPitchers = team.roster1G.map((id) => _p(id)).whereType<Player>().where((p) => p.canPitch).toList(); // 二刀流の野手も投手として起用できる
-      final assigned = <String>{...team.activeRotation, ...team.winningPattern}..remove('');
+      final assigned = <String>{...team.activeRotation, ...team.pitcherRoles.keys.where((id) => firstTeamPitchers.any((p) => p.id == id))}..remove('');
       final relievers = firstTeamPitchers.where((p) => !assigned.contains(p.id)).toList()..sort(compareByUniform);
 
       final rotationCard = _section(
@@ -133,16 +140,12 @@ class _PitcherTabState extends State<PitcherTab> {
         ],
       );
       final patternCard = _section(
-        title: '勝利の方程式',
-        note: '1〜3点リードのとき、上から7回・8回・9回に登板',
-        children: [
-          _slot('pattern', 0, '7回'),
-          _slot('pattern', 1, '8回'),
-          _slot('pattern', 2, '9回'),
-        ],
+        title: '中継ぎの役割',
+        note: '役割ごとに何人でも入れられます（上ほど先に使う）。外すときは「役割なし」へドラッグ',
+        children: [for (final r in Team.pitcherRoleNames) _roleBox(r)],
       );
       final relieverCard = _section(
-        title: '中継ぎ ${relievers.length}人',
+        title: '役割なし ${relievers.length}人',
         note: _narrow ? '長押しで枠へドラッグ（タップで能力を表示）' : '枠へドラッグ（タップで能力を表示）',
         children: [
           if (relievers.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('中継ぎがいません', style: TextStyle(color: _sub))),
@@ -166,6 +169,13 @@ class _PitcherTabState extends State<PitcherTab> {
         ],
       );
 
+      final relieverTarget = DragTarget<String>(
+        onAcceptWithDetails: (d) => _assignRole(d.data, null),
+        builder: (context, cand, _) => Container(
+          foregroundDecoration: cand.isNotEmpty ? BoxDecoration(border: Border.all(color: _pickBorder, width: 2), borderRadius: BorderRadius.circular(10)) : null,
+          child: relieverCard,
+        ),
+      );
       return SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(_narrow ? 10 : 16, 12, _narrow ? 10 : 16, 24),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -174,12 +184,12 @@ class _PitcherTabState extends State<PitcherTab> {
             const SizedBox(height: 14),
             patternCard,
             const SizedBox(height: 14),
-            relieverCard,
+            relieverTarget,
           ] else
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Expanded(child: Column(children: [rotationCard, const SizedBox(height: 14), patternCard])),
               const SizedBox(width: 16),
-              Expanded(child: relieverCard),
+              Expanded(child: relieverTarget),
             ]),
         ]),
       );
@@ -397,6 +407,53 @@ class _PitcherTabState extends State<PitcherTab> {
               : PitcherLine(p: p, s: s, date: widget.appState.currentDate, faceSize: 14),
         ),
         if (trailing != null) trailing,
+      ]),
+    );
+  }
+
+  static const _roleNotes = {
+    Team.roleCloser: '9回以降・1〜3点リード',
+    Team.roleSetup: '1〜3点リードの終盤（上から8回・7回・6回）',
+    Team.roleLong: '先発が早く降りたとき・序盤の劣勢',
+    Team.roleLeft: '6回以降の接戦で、左の好打者に',
+    Team.roleRight: '6回以降の接戦で、右の好打者に',
+    Team.roleMopUp: '大差の試合',
+  };
+
+  /// 役割1つの欄（入っている投手と、末尾に追加する場所）
+  Widget _roleBox(String role) {
+    final ids = team.roleIds(role).where((id) => team.roster1G.contains(id)).toList();
+    final short = role == Team.roleSetup ? 'SU' : (role == Team.roleLeft ? '左WP' : (role == Team.roleRight ? '右WP' : role));
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('$role　${ids.length}人　${_roleNotes[role] ?? ''}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: _ink)),
+        for (var i = 0; i < ids.length; i++)
+          if (_p(ids[i]) case final p?)
+            DragTarget<String>(
+              onAcceptWithDetails: (d) => _assignRole(d.data, role, index: i),
+              builder: (context, cand, _) {
+                Widget content(bool hovered) {
+                  final row = _pitcherRow(p, role == Team.roleSetup ? 'SU${i + 1}' : short, _picked == p.id);
+                  return hovered ? Container(foregroundDecoration: const BoxDecoration(border: Border(top: BorderSide(color: _pickBorder, width: 3))), child: row) : row;
+                }
+                return orderDraggable(
+                  longPress: _narrow,
+                  data: p.id,
+                  feedback: Material(color: Colors.transparent, child: SizedBox(width: 320, child: Opacity(opacity: 0.9, child: content(false)))),
+                  childWhenDragging: Opacity(opacity: 0.3, child: content(false)),
+                  child: _tapArea(p, content(cand.isNotEmpty)),
+                );
+              },
+            ),
+        DragTarget<String>(
+          onAcceptWithDetails: (d) => _assignRole(d.data, role),
+          builder: (context, cand, _) => Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+            decoration: BoxDecoration(color: cand.isNotEmpty ? const Color(0xFFFFFBEB) : const Color(0xFFFAFAF9), border: Border.all(color: cand.isNotEmpty ? _pickBorder : _line)),
+            child: Text('＋ ここへドラッグで$roleに入れる', style: const TextStyle(fontSize: 11, color: _sub)),
+          ),
+        ),
       ]),
     );
   }

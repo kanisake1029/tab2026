@@ -36,7 +36,41 @@ class Team {
   List<String> get rotation => _rotation;
   set rotation(List<String> v) => _rotation = _fixed(v, maxRotation);
   int rotationCount;            // 先発ローテの人数（4〜9）
-  List<String> winningPattern;  // 勝利の方程式3枠（[7回, 8回, 9回]、空枠は ''）
+  /// 中継ぎの役割（選手id → 役割名）。1つの役割に何人でも入れられ、入れた順がその役割の中の優先順
+  Map<String, String> pitcherRoles;
+  /// CPU 球団で固定する起用（選手id → 'L:打順:守備位置' / 'R:先発枠' / 'P'（役割） / '1'（1軍に置くだけ））。
+  ///  毎週の組み直し・トレード後の組み直しでも、ここにある選手はその起用のまま
+  Map<String, String> cpuLocks;
+
+  static const roleCloser = '抑え', roleSetup = 'セットアッパー', roleLong = 'ロング', roleLeft = '左ワンポイント', roleRight = '右ワンポイント', roleMopUp = '敗戦処理';
+  static const pitcherRoleNames = [roleCloser, roleSetup, roleLong, roleLeft, roleRight, roleMopUp];
+
+  /// その役割の投手（優先順）
+  List<String> roleIds(String role) => [for (final e in pitcherRoles.entries) if (e.value == role) e.key];
+
+  /// 勝ちパターン（セットアッパー＋抑え）。読むだけ（書き換えは setRole / clearRole）
+  List<String> get winningPattern => [...roleIds(roleSetup), ...roleIds(roleCloser)];
+
+  /// 以前の形（[7回, 8回, 9回]）で勝ちパターンを置き換える（セーブの移行・生成用）
+  set winningPattern(List<String> wp) {
+    pitcherRoles.removeWhere((_, r) => r == roleCloser || r == roleSetup);
+    if (wp.length > 2 && wp[2].isNotEmpty) pitcherRoles[wp[2]] = roleCloser;
+    if (wp.length > 1 && wp[1].isNotEmpty) pitcherRoles.putIfAbsent(wp[1], () => roleSetup);
+    if (wp.isNotEmpty && wp[0].isNotEmpty) pitcherRoles.putIfAbsent(wp[0], () => roleSetup);
+  }
+
+  /// 役割を決める（role が null なら外す）。index：その役割の中の何番目に入れるか（null は最後）
+  void setRole(String id, String? role, {int? index}) {
+    pitcherRoles.remove(id);
+    if (role == null || id.isEmpty) return;
+    final entries = pitcherRoles.entries.toList();
+    final same = [for (var i = 0; i < entries.length; i++) if (entries[i].value == role) i];
+    final at = index == null || index >= same.length ? (same.isEmpty ? entries.length : same.last + 1) : same[index.clamp(0, same.length)];
+    entries.insert(at, MapEntry(id, role));
+    pitcherRoles = {for (final e in entries) e.key: e.value};
+  }
+
+  void clearRole(String id) => pitcherRoles.remove(id);
   int rotationIndex;            // 次に先発する rotation の枠番号（試合確定ごとに進む）
   List<LineupEntry> lineup;
   bool useDH;
@@ -81,6 +115,8 @@ class Team {
     List<String>? roster1G,
     List<String>? rotation,
     List<String>? winningPattern,
+    Map<String, String>? pitcherRoles,
+    Map<String, String>? cpuLocks,
     int rotationCount = 6,
     int rotationIndex = 0,
     List<LineupEntry>? lineup,
@@ -112,7 +148,8 @@ class Team {
         _rotation = _fixed(rotation, maxRotation),
         rotationCount = rotationCount.clamp(minRotation, maxRotation),
         rotationIndex = rotationIndex % rotationCount.clamp(minRotation, maxRotation),
-        winningPattern = _fixed(winningPattern, winningPatternSize),
+        pitcherRoles = {...?pitcherRoles},
+        cpuLocks = {...?cpuLocks},
         active26 = active26 ?? [],
         manualBenchOut = manualBenchOut ?? [],
         protectList = protectList ?? [],
@@ -120,7 +157,9 @@ class Team {
         autumnCamp = autumnCamp ?? [],
         thirdPriority = thirdPriority ?? [],
         thirdLineup = thirdLineup ?? [],
-        lineup = lineup ?? [];
+        lineup = lineup ?? [] {
+    if (pitcherRoles == null && winningPattern != null) this.winningPattern = winningPattern;
+  }
 
   static List<String> _fixed(List<String>? src, int n) {
     final out = List<String>.from(src ?? const []);
@@ -161,14 +200,18 @@ class Team {
   void autoFillPitchingStaff() {
     final ids = roster1G.isNotEmpty ? roster1G : active26;
     final pool = players.where((p) => p.isPitcher && ids.contains(p.id)).toList()..sort((a, b) => b.ovr.compareTo(a.ovr));
-    final used = <String>{...activeRotation.where((e) => e.isNotEmpty), ...winningPattern.where((e) => e.isNotEmpty)};
+    if (ids.isNotEmpty) pitcherRoles.removeWhere((id, _) => !ids.contains(id) || activeRotation.contains(id));
+    final used = <String>{...activeRotation.where((e) => e.isNotEmpty), ...pitcherRoles.keys};
     Player? take() {
       for (final p in pool) { if (!used.contains(p.id)) { used.add(p.id); return p; } }
       return null;
     }
     for (var i = 0; i < rotationCount; i++) { if (rotation[i].isEmpty) { final p = take(); if (p != null) rotation[i] = p.id; } }
-    // 方程式: 空いている枠を、9回(抑え)→8回→7回の順に強い投手から埋める
-    for (final i in [2, 1, 0]) { if (winningPattern[i].isEmpty) { final p = take(); if (p != null) winningPattern[i] = p.id; } }
+    // 抑えがいなければ強い投手から。セットアッパーが1人もいなければ2人まで（わざと少なくした人数はそのまま）
+    if (roleIds(roleCloser).isEmpty) { final p = take(); if (p != null) setRole(p.id, roleCloser); }
+    if (roleIds(roleSetup).isEmpty) {
+      for (var k = 0; k < 2; k++) { final p = take(); if (p != null) setRole(p.id, roleSetup); }
+    }
   }
 
   // ===== ベンチ入り（26人）の自動決定 =====
@@ -282,7 +325,13 @@ class Team {
       'roster1G': roster1G,
       'rotation': rotation,
       'rotationCount': rotationCount,
-      'winningPattern': winningPattern,
+      'pitcherRoles': pitcherRoles,
+      if (cpuLocks.isNotEmpty) 'cpuLocks': cpuLocks,
+      // 以前の版でも読めるように（[7回, 8回, 9回]）
+      'winningPattern': () {
+        final su = roleIds(roleSetup), cl = roleIds(roleCloser);
+        return [su.length > 1 ? su[1] : '', su.isNotEmpty ? su[0] : '', cl.isNotEmpty ? cl[0] : ''];
+      }(),
       'rotationIndex': rotationIndex,
       'lineup': lineup.map((l) => l.toJson()).toList(),
       'wins': wins,
@@ -323,6 +372,8 @@ class Team {
       roster1G: List<String>.from(json['roster1G'] ?? []),
       rotation: List<String>.from(json['rotation'] ?? []),
       winningPattern: pattern,
+      pitcherRoles: json['pitcherRoles'] is Map ? Map<String, String>.from((json['pitcherRoles'] as Map).map((k, v) => MapEntry('$k', '$v'))) : null,
+      cpuLocks: json['cpuLocks'] is Map ? Map<String, String>.from((json['cpuLocks'] as Map).map((k, v) => MapEntry('$k', '$v'))) : null,
       rotationCount: json['rotationCount'] ?? 6,
       rotationIndex: json['rotationIndex'] ?? 0,
       lineup: (json['lineup'] as List?)?.map((l) => LineupEntry.fromJson(l)).toList() ?? [],

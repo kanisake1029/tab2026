@@ -284,8 +284,8 @@ class _ScoutReportState extends State<ScoutReport> {
     if (t == null) return '投手';
     final ri = t.activeRotation.indexOf(p.id);
     if (ri >= 0) return '投手（先発${ri + 1}番手）';
-    final wi = t.winningPattern.indexOf(p.id);
-    if (wi >= 0) return '投手（${const ['7回', '8回', '9回'][wi]}）';
+    final role = t.pitcherRoles[p.id];
+    if (role != null) return '投手（$role）';
     return t.roster1G.contains(p.id) ? '投手（中継ぎ）' : '投手';
   }
 
@@ -656,8 +656,11 @@ class _ScoutReportState extends State<ScoutReport> {
     return CareerPath.unified(p, npbStints: stints, currentTeamLabel: curLabel, currentYear: sy);
   }
 
-  List<List<String>> _abroadRows() {
-    final out = <List<String>>[];
+  /// 他リーグの成績のリーグ名（「MLB・NYY」→「MLB」、推定の印＊は外す）
+  static String _lgKey(String label) => label.replaceAll('*', '').split('・').first.trim();
+
+  List<(List<String>, String, PlayerStats)> _abroadRows() {
+    final out = <(List<String>, String, PlayerStats)>[];
     final seen = <String>{};
     final lineRe = RegExp(r'^(\d{4})\s*[　 ]\s*([^　 ]+)\s*[　 ]\s*(.+)$');
     final aligned = p.abroadStats.length == p.abroad.length;
@@ -671,7 +674,7 @@ class _ScoutReportState extends State<ScoutReport> {
       final s = aligned ? p.abroadStats[i] : AbroadStats.fromLine(p, line, isPitcher: _tblPitch);
       final yNum = int.tryParse(year);
       final label = (yNum != null && yNum < 2026 && !lg.endsWith('*')) ? '$lg*' : lg;
-      out.add(_cells(year, label, s));
+      out.add((_cells(year, label, s), _lgKey(lg), s));
     }
     return out;
   }
@@ -787,16 +790,36 @@ class _ScoutReportState extends State<ScoutReport> {
             rows.add(_cells('$sy', _teamName('${sp['team']}', initial: true), st));
             total.add(st);
           }
+          // 他リーグ（海外・独立）の通算：リーグごと（出てきた順）。NPB通算には足さない
+          final lgTotals = <String, PlayerStats>{};
           final hasSyAbroad = _otherTeam != null && p.abroad.any((l) => l.startsWith('$sy'));
           if ((now.games > 0 || now.pitchApps > 0) && !closed && !hasSyAbroad) {
             final curTeamLabel = _otherTeam != null
                 ? _otherTableTeam
                 : (t == null ? '−' : _teamName([...p.seasonTeams, t.id].join('/'), initial: true));
             rows.add(_cells(isOpen ? '$sy(OP)' : '$sy', curTeamLabel, now));
-            if (!isOpen) total.add(now);
+            if (!isOpen) {
+              if (_otherTeam != null && _mode == '1軍') {
+                lgTotals.putIfAbsent(_lgKey(curTeamLabel), PlayerStats.new).add(now);
+              } else {
+                total.add(now);
+              }
+            }
           }
           if (_mode == '1軍' && p.abroad.isNotEmpty) {
-            final abRows = _abroadRows();
+            final abAll = _abroadRows();
+            final abRows = [for (final a in abAll) a.$1];
+            // 古い順にリーグを並べる（_abroadRows は新しい順）
+            final byLg = <String, PlayerStats>{};
+            for (final a in abAll.reversed) {
+              byLg.putIfAbsent(a.$2, PlayerStats.new).add(a.$3);
+            }
+            for (final e in lgTotals.entries) {
+              byLg.putIfAbsent(e.key, PlayerStats.new).add(e.value);
+            }
+            lgTotals
+              ..clear()
+              ..addAll(byLg);
             final merged = <(int, int, List<String>)>[
               for (var i = 0; i < abRows.length; i++) (int.tryParse(abRows[i][0]) ?? 0, i, abRows[i]),
               for (var i = 0; i < rows.length; i++) (int.tryParse(rows[i][0].replaceAll(RegExp(r'[^0-9]'), '')) ?? 0, 1000 + i, rows[i]),
@@ -806,13 +829,29 @@ class _ScoutReportState extends State<ScoutReport> {
               ..addAll(merged.map((e) => e.$3));
           }
           final cols = _cols;
-          final totalRow = rows.length > 1 || (!_farm && _mode != '3軍') ? _cells('通算', '', total) : null;
+          final showNpb = rows.length > 1 || (!_farm && _mode != '3軍');
+          // 通算の行：NPB通算、MLB経験があれば MLB通算・日米通算、ほかのリーグはリーグごと（合算しない）
+          final totalRows = <List<String>>[];
+          if (showNpb) totalRows.add(_cells(lgTotals.isEmpty ? '通算' : 'NPB通算', '', total));
+          if (_mode == '1軍') {
+            final mlb = lgTotals['MLB'];
+            if (mlb != null) {
+              totalRows.add(_cells('MLB通算', '', mlb));
+              totalRows.add(_cells('日米通算', '', PlayerStats()..add(total)..add(mlb)));
+            }
+            for (final e in lgTotals.entries) {
+              if (e.key == 'MLB') continue;
+              totalRows.add(_cells('${e.key}通算', '', e.value));
+            }
+          }
           if (rows.isEmpty) {
             return Padding(padding: const EdgeInsets.all(8), child: Text('${_mode}の成績はありません', style: const TextStyle(fontSize: 11.5, color: _sub)));
           }
           const rates = {'打率', '得点圏', '出塁率', '長打率', 'OPS', '防御率', 'WHIP', '守備率', '阻止率'};
           double wOf(String h) => h == '守備位置（イニング）' ? 200 : (rates.contains(h) ? 38 : (h.length <= 2 ? 38 : (h.length == 3 ? 40 : 46)));
-          Widget lead(List<String> c, {bool bold = false}) => Row(children: [
+          Widget lead(List<String> c, {bool bold = false}) => bold
+              ? Text(c[0], maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900))
+              : Row(children: [
                 SizedBox(width: 40, child: Text(c[0], maxLines: 1, style: TextStyle(fontSize: 11, fontWeight: bold ? FontWeight.w900 : FontWeight.w800))),
                 Expanded(child: Text(c[1], maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10.5, color: c[1].endsWith('*') ? _sub : _ink))),
               ]);
@@ -826,14 +865,15 @@ class _ScoutReportState extends State<ScoutReport> {
             widths: [for (final h in cols.sublist(2)) wOf(h)],
             rows: [
               for (final r in rows) FrozenRow(lead: lead(r), cells: r.sublist(2)),
-              if (totalRow != null) FrozenRow(lead: lead(totalRow, bold: true), cells: totalRow.sublist(2), color: const Color(0xFFFEF9C3), styles: boldAll),
+              for (final tr in totalRows)
+                FrozenRow(lead: lead(tr, bold: true), cells: tr.sublist(2), color: tr[0] == '日米通算' ? const Color(0xFFFDE68A) : const Color(0xFFFEF9C3), styles: boldAll),
             ],
           );
         },
       ),
       const Text('団＝球団の頭文字。2軍の年度別成績は、このゲームで終えたシーズンの分です', style: TextStyle(fontSize: 9.5, color: _sub)),
       if (_mode == '1軍' && p.abroad.isNotEmpty)
-        const Text('他リーグ（海外・独立）の成績は上段に表示しています（NPB通算には含みません）', style: TextStyle(fontSize: 9.5, color: _sub)),
+        const Text('他リーグ（海外・独立）の成績は年度の行に並べ、通算はリーグごとに分けています（日米通算＝NPB＋MLB）', style: TextStyle(fontSize: 9.5, color: _sub)),
     ]);
   }
 

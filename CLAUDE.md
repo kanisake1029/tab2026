@@ -81,6 +81,13 @@
 - **タイトル水準の調整**：本塁打・打点を下げた（`Spec.attK` 1.8、`Spec.batB` 0.12 ほか）。
 - **ドラフト**：支配下の空きが少ないときの確認、「やり直す」ボタン、本指名は枠が許す限り何人でも（巡の上限 70）。
 
+## 成績表の通算・中継ぎの役割・他球団の起用の固定（2026-12-20, Claude）
+- **年度別成績の通算**（`lib/widgets/scout_report.dart` `_statsTable`）：海外・独立の経験がある選手は「NPB通算」。MLB の経験があればその下に「MLB通算」「日米通算」（NPB＋MLB）。ほかのリーグ（3A・KBO・独立など）はリーグごとに「○○通算」の行（合算しない）。リーグ名は来歴の行の「MLB・NYY」の「・」より前。
+- **中継ぎの役割**（`Team.pitcherRoles`：選手id→役割。抑え・セットアッパー・ロング・左ワンポイント・右ワンポイント・敗戦処理、何人でも。入れた順が優先順）。`winningPattern` は読むだけの getter（セットアッパー＋抑え）で、書き換えは `setRole` / `clearRole`。以前のセーブの `[7回, 8回, 9回]` は 抑え1・セットアッパー2 に移す（保存時も以前の形を `winningPattern` に書く）。
+  - 継投（`match_management.dart` `autoPitching`）：セットアッパーは上から8回・7回・6回…（人数ぶん前の回から）、ワンポイントは6回以降の2点差以内で相性の良い好打者に1人、ロングは序盤の劣勢・先発の早い降板、敗戦処理は大差。
+- **他球団の起用の固定**（`Team.cpuLocks`：'L:打順:守備' / 'R:先発枠' / 'P:役割' / '1'）。チームの選手一覧（`team_roster_screen.dart`）→「起用を決める」（`cpu_order_screen.dart`）で、自球団と同じ打順・投手の画面を使い、動かした選手は自動で固定。`RosterEngine.cpuReassign`（毎週・トレード後）は固定を残して残りを組む。CPU は抑え1・セットアッパー2・ロング・左ワンポイント・敗戦処理も自動で付ける。
+- テスト：`test/pitcher_roles_lock_test.dart`、`test/career_totals_widget_test.dart`、`test/cpu_order_widget_test.dart`。`test/user_requests_test.dart` の4件（3A*・FA市場価値・記録(＋)・弾道標準化）は、この変更の前から落ちている。
+
 ## 注意事項
 - `backup/`, `*.sqlite`, `*.db`, `*.apk` は `.gitignore` で除外されています（100MB超ファイルを GitHub へプッシュしないため）。
 - コードを変更した際は `flutter analyze` および関連する `flutter test` を実行し、変更内容をわかりやすくコミットメッセージに残してください。

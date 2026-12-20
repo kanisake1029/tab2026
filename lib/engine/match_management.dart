@@ -127,23 +127,55 @@ extension MatchManagement on MatchSimulator {
     final y = s.match.date.subtract(const Duration(days: 1));
     final yesterday = '${y.year}-${y.month}-${y.day}';
     bool rested(Player p) => !(p.consecDays >= 2 && p.lastPitched == yesterday);
-    // 勝利の方程式（リード時）: winningPattern = [7回, 8回, 9回以降]。各イニング開始時に1〜3点リードなら登板
+    // 勝ちパターン（リード時）：抑えは9回以降、セットアッパーは上から順に8回・7回・6回…（人数ぶん前の回から）。
+    //  各イニングの初めに1〜3点リードなら登板
     final np = s.gamePitchCounts[cur.id] ?? 0; // 実際の球数
-    if (halfStart && lead >= 1 && lead <= 3 && st.inning >= 7) {
-      final idx = st.inning >= 9 ? 2 : st.inning - 7;
-      final w = byId(team.winningPattern[idx]);
+    final closers = team.roleIds(Team.roleCloser);
+    final setups = team.roleIds(Team.roleSetup);
+    final firstSetupInning = 9 - setups.length.clamp(0, 3);
+    if (halfStart && lead >= 1 && lead <= 3 && st.inning >= firstSetupInning) {
+      Player? w;
+      if (st.inning >= 9) {
+        w = closers.map(byId).whereType<Player>().where(rested).firstOrNull;
+      } else {
+        // この回の担当（8回＝1番目、7回＝2番目…）。投げられなければ、まだ出ていない次のセットアッパー
+        final k = 8 - st.inning;
+        final avail = [for (var i = 0; i < setups.length; i++) if (i >= k) setups[i], for (var i = 0; i < k && i < setups.length; i++) setups[i]]
+            .map(byId)
+            .whereType<Player>()
+            .where(rested);
+        w = avail.firstOrNull;
+      }
       final dominant = isStarter && (st.inning >= 9 ? (er == 0 && np < 105) : (er <= 1 && np < 85));
-      if (w != null && !identical(w, cur) && rested(w) && !dominant) { changePitcher(s, home, w); return; }
+      if (w != null && !identical(w, cur) && !dominant) { changePitcher(s, home, w); return; }
     }
-    // 左のワンポイント：7回以降・2点差以内で、次の打者が左の強打者なら、左の中継ぎを挟む（判断力しだい）
+    // ワンポイント：役割の投手（左は左打者、右は右打者）を、6回以降の2点差以内（役割の無い球団は左の強打者だけ）に挟む
     final oppOrder = home ? s.awayOrder : s.homeOrder;
     final nextB = oppOrder[nextBatterSlot(s, !home) % oppOrder.length];
-    if (st.inning >= 7 && lead.abs() <= 2 && nextB.bats == 'L' && nextB.power >= 72 && cur.throws != 'L' && !team.winningPattern.contains(cur.id)) {
-      final lefty = (pool.where((p) => p.throws == 'L' && !team.winningPattern.contains(p.id) && rested(p) && p.ovr >= 55).toList()..sort((a, b) => b.ovr.compareTo(a.ovr))).firstOrNull;
-      if (lefty != null && _rand.nextDouble() < (MatchSimulator.cpuSkill(team.id) / 100.0) * 0.6) {
-        changePitcher(s, home, lefty);
-        s.playByPlay.add('（左のワンポイント）');
-        return;
+    final curRole = team.pitcherRoles[cur.id];
+    final onePoint = curRole == Team.roleLeft || curRole == Team.roleRight;
+    final wpSet = {...closers, ...setups};
+    if (st.inning >= 6 && lead.abs() <= 2 && !wpSet.contains(cur.id)) {
+      final batHand = nextB.bats == 'S' ? (cur.throws == 'L' ? 'R' : 'L') : nextB.bats;
+      final role = batHand == 'L' ? Team.roleLeft : Team.roleRight;
+      final good = nextB.power >= 65 || nextB.contact >= 70;
+      final needHand = batHand == 'L' ? 'L' : 'R';
+      if (good && cur.throws != needHand) {
+        final specs = team.roleIds(role).map(byId).whereType<Player>().where((p) => rested(p) && !identical(p, cur) && p.throws == needHand).toList();
+        if (specs.isNotEmpty && _rand.nextDouble() < 0.5 + MatchSimulator.cpuSkill(team.id) / 250.0) {
+          changePitcher(s, home, specs.first);
+          s.playByPlay.add('（${batHand == 'L' ? '左' : '右'}のワンポイント）');
+          return;
+        }
+        // 役割の無い球団：左の強打者に左の中継ぎ（以前からの采配）
+        if (team.roleIds(Team.roleLeft).isEmpty && st.inning >= 7 && batHand == 'L' && nextB.power >= 72) {
+          final lefty = (pool.where((p) => p.throws == 'L' && !wpSet.contains(p.id) && rested(p) && p.ovr >= 55).toList()..sort((a, b) => b.ovr.compareTo(a.ovr))).firstOrNull;
+          if (lefty != null && _rand.nextDouble() < (MatchSimulator.cpuSkill(team.id) / 100.0) * 0.6) {
+            changePitcher(s, home, lefty);
+            s.playByPlay.add('（左のワンポイント）');
+            return;
+          }
+        }
       }
     }
     // ── 交代するか ──
@@ -163,14 +195,20 @@ extension MatchManagement on MatchSimulator {
           np >= target + 15;
     } else {
       final long = lead.abs() >= 4 && st.inning <= 6; // 大差の序盤・中盤は長く投げてよい
+      final longMan = curRole == Team.roleLong || curRole == Team.roleMopUp;
       tired = er >= 3 ||
-          np >= 30 + cur.stamina * 0.15 + (long ? 15 : 0) ||
-          (halfStart && outs >= 3 && !(long && np < 35));
+          np >= 30 + cur.stamina * 0.15 + (long || longMan ? 15 : 0) + (longMan ? cur.stamina * 0.25 : 0) ||
+          (halfStart && outs >= 3 && !(long && np < 35) && !(longMan && np < 30 + cur.stamina * 0.3));
+      // ワンポイント：対戦した打者のあと、次の打者が相性の悪い向きなら代える
+      if (onePoint && (s.battersFaced[cur.id] ?? 0) >= 1) {
+        final want = curRole == Team.roleLeft ? 'L' : 'R';
+        if (nextB.bats != want) tired = true;
+      }
     }
     if (!tired) return;
 
     // ── 誰を出すか ──（場面ごとの役割・連投の疲れ・その日の調子のぶれで散らす）
-    final reserved = {...team.winningPattern};
+    final reserved = {...wpSet};
     var cands = pool.where((p) => !reserved.contains(p.id) && rested(p) && !identical(p, cur)).toList();
     if (cands.isEmpty) cands = pool.where((p) => !reserved.contains(p.id) && !identical(p, cur)).toList();
     if (cands.isEmpty) cands = pool.where((p) => !identical(p, cur)).toList();
@@ -183,7 +221,10 @@ extension MatchManagement on MatchSimulator {
     double score(Player p) {
       final top = 1 - rank[p.id]! / sorted.length; // 1 = いちばん良い投手
       double v;
-      if (early && (blowout || lead < 0)) {
+      final role = team.pitcherRoles[p.id];
+      final longSit = early && (blowout || lead < 0 || isStarter);
+      final mopSit = lead <= -4 || lead.abs() >= 6;
+      if (longSit) {
         v = p.stamina * 0.8 + p.ovr * 0.3; // ロングリリーフ：長く投げられる投手
       } else if (blowout) {
         v = (1 - top) * 60 + p.stamina * 0.2; // 敗戦処理・大量リード：控えめの投手で主力を休ませる
@@ -192,6 +233,10 @@ extension MatchManagement on MatchSimulator {
       } else {
         v = top * 45 + p.ovr * 0.2; // 中盤：中くらいの投手
       }
+      // 役割：決めた場面ではその投手を先に、違う場面では後回し
+      if (role == Team.roleLong) v += longSit ? 60 : (close && st.inning >= 7 ? -25 : 0);
+      if (role == Team.roleMopUp) v += mopSit ? 60 : (close ? -35 : -10);
+      if (role == Team.roleLeft || role == Team.roleRight) v -= 20; // ワンポイントは相性の場面のために残す
       // 連投の疲れ：前日投げた投手は控えめに。体力（調子）が減っている投手も
       if (p.lastPitched == '${y.year}-${y.month}-${y.day}') v -= 18;
       if (applyForm) v -= (1 - p.energyRatio) * 30;

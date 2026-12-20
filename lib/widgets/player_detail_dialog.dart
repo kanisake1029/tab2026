@@ -209,7 +209,7 @@ class _PlayerDetailDialogState extends State<PlayerDetailDialog> {
           // 二刀流をやめたら、本職でない起用から外す
           if (!p.isPitcher) {
             for (var i = 0; i < t.rotation.length; i++) { if (t.rotation[i] == p.id) t.rotation[i] = ''; }
-            for (var i = 0; i < t.winningPattern.length; i++) { if (t.winningPattern[i] == p.id) t.winningPattern[i] = ''; }
+            t.clearRole(p.id);
             t.autoFillPitchingStaff();
           } else {
             t.lineup.removeWhere((l) => l.playerId == p.id && l.position != '投');
@@ -401,7 +401,7 @@ class _PlayerDetailDialogState extends State<PlayerDetailDialog> {
                               t.roster1G.remove(p.id);
                               t.manualBenchOut.remove(p.id);
                               for (var i = 0; i < t.rotation.length; i++) { if (t.rotation[i] == p.id) t.rotation[i] = ''; }
-                              for (var i = 0; i < t.winningPattern.length; i++) { if (t.winningPattern[i] == p.id) t.winningPattern[i] = ''; }
+                              t.clearRole(p.id);
                               t.autoFillPitchingStaff();
                               t.refreshActive26();
                               p.lastDemotedDate = widget.appState.currentDate.toIso8601String();
